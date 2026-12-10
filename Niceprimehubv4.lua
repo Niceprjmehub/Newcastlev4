@@ -1,7 +1,5 @@
 -- =========================================================================
 -- 🔐 Bảng Nhập Key 5D + Cộng Dồn Giờ Key + Limitedcodeadmin (5 Người / 30h / 1 Lần/Acc)
--- + Mini HUD 5D Cấu Hình + Nhật Ký Update + Preset Màu/Glass + Lưu Config
--- + Admin Panel Góc Màn Hình Cho Monkeynicehihi (Broadcast Chat + Tạo Key & Thời Hạn)
 -- =========================================================================
 
 local Players = game:GetService("Players")
@@ -9,9 +7,6 @@ local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService = game:GetService("HttpService")
-local TextChatService = game:GetService("TextChatService")
 
 local KEY_DURATION_SECONDS = 12 * 60 * 60 -- 12 giờ mặc định
 local ADMIN_FREE_KEY_DURATION = 1 * 60 * 60 -- 1 giờ khi nhập Admincode
@@ -20,7 +15,6 @@ local LIMITED_CODE_MAX_USERS = 5 -- Giới hạn 5 người
 local GET_KEY_URL = "https://niceprime085.github.io/key_script/"
 local ADMIN_CODE_SECRET = "Admincode"
 local LIMITED_ADMIN_CODE = "Limitedcodeadmin"
-local ADMIN_USERNAME = "Monkeynicehihi"
 
 local localPlayer = Players.LocalPlayer
 local parentGui = (localPlayer and localPlayer:FindFirstChild("PlayerGui")) or CoreGui
@@ -29,28 +23,18 @@ local userId = (localPlayer and localPlayer.UserId) or 0
 local memoryStore = {}
 local limitedMemoryUsers = {}
 local limitedMemoryCount = 0
-local customKeyRegistry = {} -- [cleanedKey] = { durationSeconds = number, expiresAt = number, createdBy = string }
-local customBroadcastFeed = {} -- { { sender = string, text = string, ts = number } }
 local menuLaunched = false
 local activeKeyGui = nil
 
-local UPDATE_CHANGELOG = {
-    { ver = "V4.5", title = "Mini HUD 5D Cấu Hình & Theo Dõi Acc", items = {
-        "Hiển thị đầy đủ thông số Acc: Tên, ID, Level, Tiền (Beli/Frag), Tộc, Vị trí, Key, FPS, Ping.",
-        "Tích hợp bảng Cập Nhật (Update Log) hiển thị toàn bộ bản vá & tính năng đã thêm."
-    }},
-    { ver = "V4.4", title = "Preset Màu / Liquid Glass & Lưu Cấu Hình", items = {
-        "5 Preset màu & kính 5D: Gold Liquid, Cyber Cyan, Neon Violet, Crimson Glass, Emerald Flux.",
-        "Lưu / Nạp / Reset cấu hình tự động & thủ công theo từng tài khoản."
-    }},
-    { ver = "V4.3", title = "Admin Panel Góc Màn Hình (Monkeynicehihi)", items = {
-        "Quyền phát tin nhắn/chat hiển thị cho mọi người (Server Chat + Banner toàn màn hình).",
-        "Tạo mã key tùy chỉnh (prefix Niceprimehub_ hoặc mã riêng) + chọn thời hạn giờ/phút/giây."
-    }},
-    { ver = "V4.2", title = "Hệ Thống Key 5D & Cộng Dồn Thời Gian", items = {
-        "Cộng dồn giờ key liên tục, hỗ trợ Admincode (+1h) và Limitedcodeadmin (5 người / 30h / 1 lần/acc)."
-    }}
-}
+-- [AX_STAGE_HOOK]: Chờ khi có ý tưởng mới sẽ cắm thẳng patch vào đây
+local AX_PendingPatchRegistry = {}
+local function AX_ApplyStagedPatches(ctx)
+	for _, patchFn in ipairs(AX_PendingPatchRegistry) do
+		if type(patchFn) == "function" then
+			pcall(patchFn, ctx)
+		end
+	end
+end
 
 local function digestToken(raw)
     local s = tostring(raw or "")
@@ -81,39 +65,8 @@ local function isLimitedAdminCode(input)
     return cleaned == LIMITED_ADMIN_CODE
 end
 
-local function registerCustomKey(rawKey, durationSeconds, creatorName)
-    local cleaned = string.gsub(tostring(rawKey or ""), "%s+", "")
-    if #cleaned < 4 then
-        return nil, "Mã key quá ngắn."
-    end
-    local dur = math.max(10, tonumber(durationSeconds) or KEY_DURATION_SECONDS)
-    local entry = {
-        key = cleaned,
-        durationSeconds = dur,
-        expiresAt = os.time() + dur,
-        createdBy = tostring(creatorName or ADMIN_USERNAME),
-        createdAt = os.time()
-    }
-    customKeyRegistry[cleaned] = entry
-    return entry, nil
-end
-
-local function getCustomKeyEntry(input)
-    if type(input) ~= "string" then return nil end
-    local cleaned = string.gsub(input, "%s+", "")
-    local entry = customKeyRegistry[cleaned]
-    if entry then
-        if os.time() <= (entry.expiresAt or math.huge) then
-            return entry
-        else
-            customKeyRegistry[cleaned] = nil
-        end
-    end
-    return nil
-end
-
 local function isValidKey(input)
-    if isAdminFreeCode(input) or isLimitedAdminCode(input) or getCustomKeyEntry(input) ~= nil then
+    if isAdminFreeCode(input) or isLimitedAdminCode(input) then
         return true
     end
     if type(input) ~= "string" then
@@ -144,7 +97,7 @@ local function isValidKey(input)
     return true
 end
 
-local function copyToClipboardSafe(text)
+local function copyGetKeyLinkToClipboard()
     local copied = false
     local clipFn = (type(setclipboard) == "function" and setclipboard)
         or (type(toclipboard) == "function" and toclipboard)
@@ -153,24 +106,20 @@ local function copyToClipboardSafe(text)
 
     if clipFn then
         copied = pcall(function()
-            clipFn(tostring(text))
+            clipFn(GET_KEY_URL)
         end)
     end
 
     if not copied then
         pcall(function()
             if UserInputService.SetClipboard then
-                UserInputService:SetClipboard(tostring(text))
+                UserInputService:SetClipboard(GET_KEY_URL)
                 copied = true
             end
         end)
     end
 
     return copied
-end
-
-local function copyGetKeyLinkToClipboard()
-    return copyToClipboardSafe(GET_KEY_URL)
 end
 
 -- Mặc định 100% Tiếng Việt ("vi")
@@ -189,7 +138,7 @@ local KeyText = {
     sub_enter = { vi = "Vui lòng Lấy Key và nhập mã xác thực để mở menu", en = "Please Get Key and enter your verification code to unlock" },
     sub_add_time = { vi = "Nhập mã key để cộng dồn thêm thời gian cho tài khoản này", en = "Enter a key code to stack more duration onto this account" },
     sub_re_getkey = { vi = "Hết thời hạn mã khóa, vui lòng Lấy Key mới và nhập lại", en = "Key expired, please Get Key again and enter a new one" },
-    admin_hint = { vi = "Admincode = +1h | Limitedcodeadmin = +30h (5 người, 1 lần/acc) | Key Admin", en = "Admincode = +1h | Limitedcodeadmin = +30h (5 users, 1x/acc) | Admin Key" },
+    admin_hint = { vi = "Admincode = +1h | Limitedcodeadmin = +30h (5 người, 1 lần/acc)", en = "Admincode = +1h | Limitedcodeadmin = +30h (5 users, 1x/acc)" },
     placeholder = { vi = "Dán mã key của bạn vào đây...", en = "Paste your key here..." },
     getkey_btn = { vi = "Lấy Key", en = "Get Key" },
     verify_btn = { vi = "Xác Nhận Key", en = "Verify Key" },
@@ -247,10 +196,6 @@ end
 
 local function getStorageFileName()
     return "np_auth_" .. digestToken("acc_" .. tostring(userId)) .. ".dat"
-end
-
-local function getConfigFileName()
-    return "np_cfg_v4_" .. digestToken("cfg_" .. tostring(userId)) .. ".json"
 end
 
 local function getLimitedAccountFileName()
@@ -422,7 +367,7 @@ local function startExpiryWatcher(record)
     end)
 end
 
--- Chạy bản Nice Prime hub|bloxfruit V4 + Mini HUD 5D + Update + Preset/Glass + Lưu Config + Admin Panel
+-- Chạy bản Nice Prime hub|bloxfruit V4 đã đồng bộ 100% VN / EN
 local function runNicePrimeOnce(activeKeyRecord)
     sharedActiveRecord = activeKeyRecord or sharedActiveRecord
     if menuLaunched then
@@ -440,7 +385,6 @@ local function runNicePrimeOnce(activeKeyRecord)
         local V3_HttpService = game:GetService("HttpService")
         local V3_Workspace = game:GetService("Workspace")
         local V3_VirtualUser = game:GetService("VirtualUser")
-        local V3_Stats = game:GetService("Stats")
         local V3_Camera = V3_Workspace.CurrentCamera
 
         local V3_LocalPlayer = V3_Players.LocalPlayer
@@ -491,7 +435,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["loading_100"] = { vi = "Tải hoàn tất 100%!", en = "Loaded 100% complete!" },
 
             ["post_header"] = { vi = "Nhà phát triển - Quản trị viên", en = "Developer - Script Admin" },
-            ["post_admin"] = { vi = "Quản trị viên Nice Prime • Monkeynicehihi", en = "Admin Nice Prime • Monkeynicehihi" },
+            ["post_admin"] = { vi = "Quản trị viên Nice Prime", en = "Admin Nice Prime" },
             ["post_tiktok"] = { vi = "TikTok: Niceprime.gg", en = "TikTok: Niceprime.gg" },
             ["understood"] = { vi = "Đã hiểu", en = "Understood" },
 
@@ -521,9 +465,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["tab_fruit"] = { vi = "Trái & Chỉ Số", en = "Fruit & Stats" },
             ["tab_tp"] = { vi = "Dịch Chuyển", en = "Teleport" },
             ["tab_vis"] = { vi = "Hiển Thị & FPS", en = "Visuals & FPS" },
-            ["tab_hud_cfg"] = { vi = "HUD 5D & Cấu Hình", en = "5D HUD & Config" },
-            ["tab_updates"] = { vi = "Nhật Ký Cập Nhật", en = "Update Log" },
-            ["tab_admin"] = { vi = "Admin Panel", en = "Admin Panel" },
             ["tab_settings"] = { vi = "Cài Đặt", en = "Settings" },
 
             ["elite_status_yes"] = { vi = "Thợ Săn Tinh Anh: ✅ Có mục tiêu", en = "Elite Hunter: ✅ Available" },
@@ -624,19 +565,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["btn_fps"] = { vi = "Tối Ưu Khung Hình (Tăng FPS)", en = "Boost FPS (Optimize Graphics)" },
             ["conf_fps"] = { vi = "Giảm hiệu ứng đồ họa để tăng khung hình?", en = "Reduce visual effects to boost FPS?" },
 
-            ["sec_hud_5d"] = { vi = "Mini HUD 5D • Thanh Cấu Hình Acc", en = "5D Mini HUD • Account Config Bar" },
-            ["tog_mini_hud"] = { vi = "Bật Mini HUD 5D (Thanh Cấu Hình Acc)", en = "Enable 5D Mini HUD (Account Bar)" },
-            ["tog_hud_all_info"] = { vi = "Hiển Thị Đầy Đủ Mọi Thứ Trong Acc (HP/Beli/Frag/Vị Trí/Key)", en = "Show Full Account Telemetry (HP/Beli/Frag/Pos/Key)" },
-            ["btn_hud_reset_pos"] = { vi = "Đặt Lại Vị Trí Mini HUD 5D", en = "Reset 5D Mini HUD Position" },
-
-            ["sec_preset_glass"] = { vi = "Preset Màu & Liquid Glass 5D", en = "5D Color & Liquid Glass Presets" },
-            ["dd_preset_theme"] = { vi = "Preset Màu / Kính", en = "Color / Glass Preset" },
-            ["sec_config_save"] = { vi = "Hệ Thống Lưu Cấu Hình (Không Cần Neol)", en = "Config Save System (No Neol Needed)" },
-            ["tog_autosave_cfg"] = { vi = "Tự Động Lưu Cấu Hình Khi Thay Đổi", en = "Auto-Save Config on Change" },
-            ["btn_save_cfg"] = { vi = "Lưu Cấu Hình Ngay", en = "Save Config Now" },
-            ["btn_load_cfg"] = { vi = "Nạp Cấu Hình Đã Lưu", en = "Load Saved Config" },
-            ["btn_reset_cfg"] = { vi = "Khôi Phục Cấu Hình Mặc Định", en = "Reset Default Config" },
-
             ["sec_key_mgr"] = { vi = "Quản Lý & Cộng Dồn Thời Gian Key", en = "Key Duration & Stacking" },
             ["btn_add_key_time"] = { vi = "Thêm Giờ Key (+ Cộng Dồn)", en = "Add Key Time (+ Stack)" },
             ["sec_menu_cfg"] = { vi = "Cài Đặt Menu & Tiện Ích", en = "Menu & Utility Settings" },
@@ -670,76 +598,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             pcall(fn, V3_Lang)
         end
 
-        local PRESET_THEMES = {
-            GoldLiquid = {
-                Name = "Gold Liquid (Mặc Định)",
-                GlassBg = Color3.fromRGB(20, 15, 20),
-                GlassTransparency = 0.24,
-                CardBg = Color3.fromRGB(34, 25, 34),
-                CardTransparency = 0.34,
-                Accent = Color3.fromRGB(248, 170, 38),
-                AccentSoft = Color3.fromRGB(255, 215, 125),
-                Stroke = Color3.fromRGB(255, 215, 135),
-                GradA = Color3.fromRGB(255, 228, 190),
-                GradB = Color3.fromRGB(220, 188, 205),
-                GradC = Color3.fromRGB(255, 198, 128),
-            },
-            CyberCyan = {
-                Name = "Cyber Cyan Glass",
-                GlassBg = Color3.fromRGB(10, 18, 28),
-                GlassTransparency = 0.22,
-                CardBg = Color3.fromRGB(18, 32, 48),
-                CardTransparency = 0.32,
-                Accent = Color3.fromRGB(0, 200, 255),
-                AccentSoft = Color3.fromRGB(130, 240, 255),
-                Stroke = Color3.fromRGB(0, 220, 255),
-                GradA = Color3.fromRGB(120, 235, 255),
-                GradB = Color3.fromRGB(30, 90, 160),
-                GradC = Color3.fromRGB(0, 180, 255),
-            },
-            NeonViolet = {
-                Name = "Neon Violet 5D",
-                GlassBg = Color3.fromRGB(20, 12, 32),
-                GlassTransparency = 0.22,
-                CardBg = Color3.fromRGB(36, 22, 54),
-                CardTransparency = 0.32,
-                Accent = Color3.fromRGB(175, 85, 255),
-                AccentSoft = Color3.fromRGB(220, 175, 255),
-                Stroke = Color3.fromRGB(195, 120, 255),
-                GradA = Color3.fromRGB(210, 150, 255),
-                GradB = Color3.fromRGB(95, 45, 165),
-                GradC = Color3.fromRGB(255, 120, 215),
-            },
-            CrimsonGlass = {
-                Name = "Crimson Glass",
-                GlassBg = Color3.fromRGB(28, 12, 16),
-                GlassTransparency = 0.24,
-                CardBg = Color3.fromRGB(46, 20, 26),
-                CardTransparency = 0.34,
-                Accent = Color3.fromRGB(255, 72, 92),
-                AccentSoft = Color3.fromRGB(255, 165, 175),
-                Stroke = Color3.fromRGB(255, 110, 125),
-                GradA = Color3.fromRGB(255, 130, 145),
-                GradB = Color3.fromRGB(125, 25, 40),
-                GradC = Color3.fromRGB(255, 95, 65),
-            },
-            EmeraldFlux = {
-                Name = "Emerald Flux Glass",
-                GlassBg = Color3.fromRGB(10, 24, 20),
-                GlassTransparency = 0.22,
-                CardBg = Color3.fromRGB(18, 42, 34),
-                CardTransparency = 0.32,
-                Accent = Color3.fromRGB(38, 225, 145),
-                AccentSoft = Color3.fromRGB(150, 255, 205),
-                Stroke = Color3.fromRGB(75, 235, 165),
-                GradA = Color3.fromRGB(130, 255, 200),
-                GradB = Color3.fromRGB(20, 95, 70),
-                GradC = Color3.fromRGB(60, 220, 180),
-            }
-        }
-
         local Theme = {
-            PresetName = "GoldLiquid",
             GlassBg = Color3.fromRGB(20, 15, 20),
             GlassTransparency = 0.24,
             CardBg = Color3.fromRGB(34, 25, 34),
@@ -816,102 +675,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                     fade:Play()
                     fade.Completed:Wait()
                     Toast:Destroy()
-                end
-            end)
-        end
-
-        -- Banner Thông Báo Toàn Màn Hình Khi Monkeynicehihi Phát Chat/Broadcast
-        local BroadcastBanner = Instance.new("Frame")
-        BroadcastBanner.Name = "AdminBroadcastBanner"
-        BroadcastBanner.AnchorPoint = Vector2.new(0.5, 0)
-        BroadcastBanner.Size = UDim2.new(0, 440, 0, 64)
-        BroadcastBanner.Position = UDim2.new(0.5, 0, 0, -80)
-        BroadcastBanner.BackgroundColor3 = Color3.fromRGB(22, 16, 30)
-        BroadcastBanner.BackgroundTransparency = 0.12
-        BroadcastBanner.Visible = false
-        BroadcastBanner.ZIndex = 120
-        BroadcastBanner.Parent = ScreenGui
-        Instance.new("UICorner", BroadcastBanner).CornerRadius = UDim.new(0, 16)
-
-        local bcStroke = Instance.new("UIStroke", BroadcastBanner)
-        bcStroke.Color = Color3.fromRGB(255, 195, 70)
-        bcStroke.Thickness = 1.8
-        bcStroke.Transparency = 0.15
-
-        local bcSender = Instance.new("TextLabel")
-        bcSender.Size = UDim2.new(1, -24, 0, 20)
-        bcSender.Position = UDim2.new(0, 12, 0, 6)
-        bcSender.BackgroundTransparency = 1
-        bcSender.Text = "👑 ADMIN • Monkeynicehihi"
-        bcSender.TextColor3 = Color3.fromRGB(255, 215, 110)
-        bcSender.Font = Enum.Font.GothamBold
-        bcSender.TextSize = 12
-        bcSender.TextXAlignment = Enum.TextXAlignment.Left
-        bcSender.ZIndex = 121
-        bcSender.Parent = BroadcastBanner
-
-        local bcMsg = Instance.new("TextLabel")
-        bcMsg.Size = UDim2.new(1, -24, 0, 28)
-        bcMsg.Position = UDim2.new(0, 12, 0, 28)
-        bcMsg.BackgroundTransparency = 1
-        bcMsg.Text = ""
-        bcMsg.TextColor3 = Color3.fromRGB(255, 255, 255)
-        bcMsg.Font = Enum.Font.GothamSemibold
-        bcMsg.TextSize = 13
-        bcMsg.TextXAlignment = Enum.TextXAlignment.Left
-        bcMsg.TextWrapped = true
-        bcMsg.ZIndex = 121
-        bcMsg.Parent = BroadcastBanner
-
-        local function sendChatToServer(messageText)
-            local cleanMsg = tostring(messageText or "")
-            if cleanMsg == "" then return end
-
-            table.insert(customBroadcastFeed, 1, {
-                sender = ADMIN_USERNAME,
-                text = cleanMsg,
-                ts = os.time()
-            })
-            if #customBroadcastFeed > 25 then
-                table.remove(customBroadcastFeed)
-            end
-
-            bcSender.Text = "👑 ADMIN • " .. (V3_LocalPlayer and V3_LocalPlayer.Name or ADMIN_USERNAME)
-            bcMsg.Text = cleanMsg
-            BroadcastBanner.Visible = true
-            BroadcastBanner.Position = UDim2.new(0.5, 0, 0, -80)
-            V3_TweenService:Create(BroadcastBanner, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-                Position = UDim2.new(0.5, 0, 0, 14)
-            }):Play()
-
-            pcall(function()
-                if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
-                    local rbChannel = TextChatService:FindFirstChild("TextChannels") and TextChatService.TextChannels:FindFirstChild("RBXGeneral")
-                    if rbChannel and rbChannel:IsA("TextChannel") then
-                        rbChannel:SendAsync(cleanMsg)
-                    end
-                end
-            end)
-
-            pcall(function()
-                local chatEvents = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
-                local sayMsg = chatEvents and chatEvents:FindFirstChild("SayMessageRequest")
-                if sayMsg and sayMsg:IsA("RemoteEvent") then
-                    sayMsg:FireServer(cleanMsg, "All")
-                end
-            end)
-
-            task.delay(4.5, function()
-                if BroadcastBanner and BroadcastBanner.Parent then
-                    local hideTw = V3_TweenService:Create(BroadcastBanner, TweenInfo.new(0.25), {
-                        Position = UDim2.new(0.5, 0, 0, -80)
-                    })
-                    hideTw:Play()
-                    hideTw.Completed:Connect(function()
-                        if BroadcastBanner.Position.Y.Offset <= -70 then
-                            BroadcastBanner.Visible = false
-                        end
-                    end)
                 end
             end)
         end
@@ -1637,279 +1400,10 @@ local function runNicePrimeOnce(activeKeyRecord)
         MakeDraggable(TopBar, MainFrame)
         MakeDraggable(ToggleImgBtn, ToggleImgBtn)
 
-        -- =====================================================================
-        -- 📊 MINI HUD 5D (THANH CẤU HÌNH CHO BIẾT TẤT CẢ MỌI THỨ TRONG ACC)
-        -- =====================================================================
-        local MINI_HUD_DEFAULT_POS = UDim2.new(1, -292, 0, 76)
-        local MiniHudFrame = Instance.new("Frame")
-        MiniHudFrame.Name = "MiniHUD5D_AccountBar"
-        MiniHudFrame.Size = UDim2.new(0, 276, 0, 146)
-        MiniHudFrame.Position = MINI_HUD_DEFAULT_POS
-        MiniHudFrame.BackgroundColor3 = Theme.GlassBg
-        MiniHudFrame.BackgroundTransparency = 0.22
-        MiniHudFrame.BorderSizePixel = 0
-        MiniHudFrame.Visible = false
-        MiniHudFrame.ZIndex = 45
-        MiniHudFrame.Parent = ScreenGui
-        Instance.new("UICorner", MiniHudFrame).CornerRadius = UDim.new(0, 16)
-
-        local hudStroke = Instance.new("UIStroke", MiniHudFrame)
-        hudStroke.Color = Theme.Stroke
-        hudStroke.Thickness = 1.5
-        hudStroke.Transparency = 0.25
-
-        local hudHeader = Instance.new("TextLabel")
-        hudHeader.Size = UDim2.new(1, -16, 0, 22)
-        hudHeader.Position = UDim2.new(0, 10, 0, 4)
-        hudHeader.BackgroundTransparency = 1
-        hudHeader.Text = "⚡ MINI HUD 5D • THANH CẤU HÌNH ACC"
-        hudHeader.TextColor3 = Theme.AccentSoft
-        hudHeader.Font = Enum.Font.GothamBold
-        hudHeader.TextSize = 11
-        hudHeader.TextXAlignment = Enum.TextXAlignment.Left
-        hudHeader.ZIndex = 46
-        hudHeader.Parent = MiniHudFrame
-
-        local hudBody = Instance.new("TextLabel")
-        hudBody.Size = UDim2.new(1, -16, 1, -30)
-        hudBody.Position = UDim2.new(0, 10, 0, 26)
-        hudBody.BackgroundTransparency = 1
-        hudBody.Text = "Đang tải dữ liệu tài khoản..."
-        hudBody.TextColor3 = Theme.TextPrimary
-        hudBody.Font = Enum.Font.GothamMedium
-        hudBody.TextSize = 10
-        hudBody.TextXAlignment = Enum.TextXAlignment.Left
-        hudBody.TextYAlignment = Enum.TextYAlignment.Top
-        hudBody.TextWrapped = true
-        hudBody.ZIndex = 46
-        hudBody.Parent = MiniHudFrame
-
-        MakeDraggable(hudHeader, MiniHudFrame)
-
-        -- =====================================================================
-        -- 👑 ADMIN PANEL GÓC MÀN HÌNH CHO MONKEYNICEHIHI
-        -- =====================================================================
-        local isAdminAccount = (V3_LocalPlayer and string.lower(V3_LocalPlayer.Name) == string.lower(ADMIN_USERNAME))
-
-        local AdminCornerPanel = Instance.new("Frame")
-        AdminCornerPanel.Name = "Monkeynicehihi_AdminPanel"
-        AdminCornerPanel.Size = UDim2.new(0, 292, 0, 248)
-        AdminCornerPanel.Position = UDim2.new(0, 14, 1, -262)
-        AdminCornerPanel.BackgroundColor3 = Color3.fromRGB(16, 12, 24)
-        AdminCornerPanel.BackgroundTransparency = 0.16
-        AdminCornerPanel.BorderSizePixel = 0
-        AdminCornerPanel.Visible = isAdminAccount
-        AdminCornerPanel.ZIndex = 55
-        AdminCornerPanel.Parent = ScreenGui
-        Instance.new("UICorner", AdminCornerPanel).CornerRadius = UDim.new(0, 16)
-
-        local admStroke = Instance.new("UIStroke", AdminCornerPanel)
-        admStroke.Color = Color3.fromRGB(255, 195, 65)
-        admStroke.Thickness = 1.6
-        admStroke.Transparency = 0.2
-
-        local admTop = Instance.new("Frame")
-        admTop.Size = UDim2.new(1, 0, 0, 28)
-        admTop.BackgroundColor3 = Color3.fromRGB(36, 24, 52)
-        admTop.BackgroundTransparency = 0.25
-        admTop.ZIndex = 56
-        admTop.Parent = AdminCornerPanel
-        Instance.new("UICorner", admTop).CornerRadius = UDim.new(0, 16)
-
-        local admTitle = Instance.new("TextLabel")
-        admTitle.Size = UDim2.new(1, -66, 1, 0)
-        admTitle.Position = UDim2.new(0, 10, 0, 0)
-        admTitle.BackgroundTransparency = 1
-        admTitle.Text = "👑 ADMIN • " .. ADMIN_USERNAME
-        admTitle.TextColor3 = Color3.fromRGB(255, 215, 105)
-        admTitle.Font = Enum.Font.GothamBold
-        admTitle.TextSize = 11
-        admTitle.TextXAlignment = Enum.TextXAlignment.Left
-        admTitle.ZIndex = 57
-        admTitle.Parent = admTop
-
-        local admMinBtn = Instance.new("TextButton")
-        admMinBtn.Size = UDim2.new(0, 48, 0, 20)
-        admMinBtn.Position = UDim2.new(1, -56, 0.5, -10)
-        admMinBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-        admMinBtn.BackgroundTransparency = 0.85
-        admMinBtn.Text = "Thu gọn"
-        admMinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        admMinBtn.Font = Enum.Font.GothamBold
-        admMinBtn.TextSize = 10
-        admMinBtn.ZIndex = 57
-        admMinBtn.Parent = admTop
-        Instance.new("UICorner", admMinBtn).CornerRadius = UDim.new(1, 0)
-
-        MakeDraggable(admTop, AdminCornerPanel)
-
-        local admBody = Instance.new("Frame")
-        admBody.Size = UDim2.new(1, -16, 1, -34)
-        admBody.Position = UDim2.new(0, 8, 0, 32)
-        admBody.BackgroundTransparency = 1
-        admBody.ZIndex = 56
-        admBody.Parent = AdminCornerPanel
-
-        local admCollapsed = false
-        admMinBtn.MouseButton1Click:Connect(function()
-            admCollapsed = not admCollapsed
-            admBody.Visible = not admCollapsed
-            admMinBtn.Text = admCollapsed and "Mở" or "Thu gọn"
-            AdminCornerPanel.Size = admCollapsed and UDim2.new(0, 292, 0, 28) or UDim2.new(0, 292, 0, 248)
-        end)
-
-        -- 1) Ô Chat Cho Mọi Người Xem
-        local chatInput = Instance.new("TextBox")
-        chatInput.Size = UDim2.new(1, -74, 0, 28)
-        chatInput.Position = UDim2.new(0, 0, 0, 0)
-        chatInput.BackgroundColor3 = Color3.fromRGB(10, 12, 20)
-        chatInput.BackgroundTransparency = 0.2
-        chatInput.PlaceholderText = "Chat / Thông báo cho mọi người..."
-        chatInput.PlaceholderColor3 = Color3.fromRGB(150, 160, 180)
-        chatInput.Text = ""
-        chatInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-        chatInput.Font = Enum.Font.Gotham
-        chatInput.TextSize = 11
-        chatInput.TextXAlignment = Enum.TextXAlignment.Left
-        chatInput.ClearTextOnFocus = false
-        chatInput.ZIndex = 57
-        chatInput.Parent = admBody
-        Instance.new("UICorner", chatInput).CornerRadius = UDim.new(0, 8)
-
-        local sendChatBtn = Instance.new("TextButton")
-        sendChatBtn.Size = UDim2.new(0, 68, 0, 28)
-        sendChatBtn.Position = UDim2.new(1, -68, 0, 0)
-        sendChatBtn.BackgroundColor3 = Color3.fromRGB(245, 165, 35)
-        sendChatBtn.Text = "Phát Chat"
-        sendChatBtn.TextColor3 = Color3.fromRGB(20, 15, 10)
-        sendChatBtn.Font = Enum.Font.GothamBold
-        sendChatBtn.TextSize = 10
-        sendChatBtn.ZIndex = 57
-        sendChatBtn.Parent = admBody
-        Instance.new("UICorner", sendChatBtn).CornerRadius = UDim.new(0, 8)
-
-        sendChatBtn.MouseButton1Click:Connect(function()
-            if chatInput.Text ~= "" then
-                sendChatToServer(chatInput.Text)
-                chatInput.Text = ""
-            end
-        end)
-
-        -- 2) Tạo Key + Thời Hạn (Giờ)
-        local keyNameBox = Instance.new("TextBox")
-        keyNameBox.Size = UDim2.new(1, -92, 0, 28)
-        keyNameBox.Position = UDim2.new(0, 0, 0, 34)
-        keyNameBox.BackgroundColor3 = Color3.fromRGB(10, 12, 20)
-        keyNameBox.BackgroundTransparency = 0.2
-        keyNameBox.PlaceholderText = "Tên key (VD: Niceprimehub_VIP)"
-        keyNameBox.PlaceholderColor3 = Color3.fromRGB(150, 160, 180)
-        keyNameBox.Text = "Niceprimehub_VIP"
-        keyNameBox.TextColor3 = Color3.fromRGB(130, 240, 255)
-        keyNameBox.Font = Enum.Font.GothamMedium
-        keyNameBox.TextSize = 11
-        keyNameBox.TextXAlignment = Enum.TextXAlignment.Left
-        keyNameBox.ClearTextOnFocus = false
-        keyNameBox.ZIndex = 57
-        keyNameBox.Parent = admBody
-        Instance.new("UICorner", keyNameBox).CornerRadius = UDim.new(0, 8)
-
-        local hoursBox = Instance.new("TextBox")
-        hoursBox.Size = UDim2.new(0, 86, 0, 28)
-        hoursBox.Position = UDim2.new(1, -86, 0, 34)
-        hoursBox.BackgroundColor3 = Color3.fromRGB(10, 12, 20)
-        hoursBox.BackgroundTransparency = 0.2
-        hoursBox.PlaceholderText = "Giờ (VD: 24)"
-        hoursBox.PlaceholderColor3 = Color3.fromRGB(150, 160, 180)
-        hoursBox.Text = "24"
-        hoursBox.TextColor3 = Color3.fromRGB(255, 215, 110)
-        hoursBox.Font = Enum.Font.GothamBold
-        hoursBox.TextSize = 11
-        hoursBox.ClearTextOnFocus = false
-        hoursBox.ZIndex = 57
-        hoursBox.Parent = admBody
-        Instance.new("UICorner", hoursBox).CornerRadius = UDim.new(0, 8)
-
-        local genKeyBtn = Instance.new("TextButton")
-        genKeyBtn.Size = UDim2.new(0.48, -2, 0, 28)
-        genKeyBtn.Position = UDim2.new(0, 0, 0, 68)
-        genKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 175, 255)
-        genKeyBtn.Text = "Tạo & Copy Key"
-        genKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        genKeyBtn.Font = Enum.Font.GothamBold
-        genKeyBtn.TextSize = 11
-        genKeyBtn.ZIndex = 57
-        genKeyBtn.Parent = admBody
-        Instance.new("UICorner", genKeyBtn).CornerRadius = UDim.new(0, 8)
-
-        local quick24Btn = Instance.new("TextButton")
-        quick24Btn.Size = UDim2.new(0.52, -2, 0, 28)
-        quick24Btn.Position = UDim2.new(0.48, 2, 0, 68)
-        quick24Btn.BackgroundColor3 = Color3.fromRGB(60, 195, 120)
-        quick24Btn.Text = "Random Key + Thời Hạn"
-        quick24Btn.TextColor3 = Color3.fromRGB(15, 25, 18)
-        quick24Btn.Font = Enum.Font.GothamBold
-        quick24Btn.TextSize = 10
-        quick24Btn.ZIndex = 57
-        quick24Btn.Parent = admBody
-        Instance.new("UICorner", quick24Btn).CornerRadius = UDim.new(0, 8)
-
-        local admStatusLbl = Instance.new("TextLabel")
-        admStatusLbl.Size = UDim2.new(1, 0, 0, 96)
-        admStatusLbl.Position = UDim2.new(0, 0, 0, 102)
-        admStatusLbl.BackgroundColor3 = Color3.fromRGB(12, 14, 24)
-        admStatusLbl.BackgroundTransparency = 0.35
-        admStatusLbl.Text = "Trạng thái: Sẵn sàng tạo key & phát chat.\nLưu ý: Panel tự hiển thị cho acc Monkeynicehihi."
-        admStatusLbl.TextColor3 = Color3.fromRGB(190, 235, 255)
-        admStatusLbl.Font = Enum.Font.GothamMedium
-        admStatusLbl.TextSize = 10
-        admStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
-        admStatusLbl.TextYAlignment = Enum.TextYAlignment.Top
-        admStatusLbl.TextWrapped = true
-        admStatusLbl.ZIndex = 57
-        admStatusLbl.Parent = admBody
-        Instance.new("UICorner", admStatusLbl).CornerRadius = UDim.new(0, 8)
-
-        local function createAndCopyAdminKey(useRandom)
-            local hrs = tonumber(hoursBox.Text)
-            if not hrs or hrs <= 0 then
-                hrs = 12
-            end
-            local durSec = math.floor(hrs * 3600)
-            local baseName = string.gsub(tostring(keyNameBox.Text or "Niceprimehub_VIP"), "%s+", "")
-            if baseName == "" then
-                baseName = "Niceprimehub_VIP"
-            end
-            if useRandom then
-                baseName = "Niceprimehub_" .. string.upper(string.sub(digestToken(tostring(os.clock()) .. tostring(math.random(1, 999999))), 1, 8))
-            end
-            local entry = registerCustomKey(baseName, durSec, ADMIN_USERNAME)
-            if entry then
-                copyToClipboardSafe(entry.key)
-                admStatusLbl.Text = string.format(
-                    "✅ Đã tạo & copy key:\nKey: %s\nThời hạn: %.1f giờ (%ds)\nHết hạn lúc: %s",
-                    entry.key,
-                    hrs,
-                    durSec,
-                    os.date("%H:%M:%S", entry.expiresAt)
-                )
-                Notify("Admin Key", "Đã tạo key (" .. hrs .. "h) & copy!")
-            end
-        end
-
-        genKeyBtn.MouseButton1Click:Connect(function()
-            createAndCopyAdminKey(false)
-        end)
-
-        quick24Btn.MouseButton1Click:Connect(function()
-            createAndCopyAdminKey(true)
-        end)
-
         local Tabs = {}
         local SearchItems = {}
         local activeTabIndex = 1
         local antiAfkEnabled = true
-        local autoSaveConfigEnabled = true
-        local showHudAllInfo = true
 
         local function CreateCard(parent, h, orderIdx)
             local Card = Instance.new("Frame")
@@ -2198,45 +1692,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                 }
             end
 
-            function API:InfoBlock(titleText, bodyText, heightPx)
-                local Card = CreateCard(Page, heightPx or 92, nextOrder())
-                Card.BackgroundColor3 = Color3.fromRGB(26, 20, 30)
-                Card.BackgroundTransparency = 0.26
-
-                local tLbl = Instance.new("TextLabel")
-                tLbl.Size = UDim2.new(1, -24, 0, 20)
-                tLbl.Position = UDim2.new(0, 12, 0, 6)
-                tLbl.BackgroundTransparency = 1
-                tLbl.Text = titleText
-                tLbl.TextColor3 = Theme.AccentSoft
-                tLbl.Font = Enum.Font.GothamBold
-                tLbl.TextSize = 12
-                tLbl.TextXAlignment = Enum.TextXAlignment.Left
-                tLbl.ZIndex = 8
-                tLbl.Parent = Card
-
-                local bLbl = Instance.new("TextLabel")
-                bLbl.Size = UDim2.new(1, -24, 1, -28)
-                bLbl.Position = UDim2.new(0, 12, 0, 26)
-                bLbl.BackgroundTransparency = 1
-                bLbl.Text = bodyText
-                bLbl.TextColor3 = Theme.TextPrimary
-                bLbl.Font = Enum.Font.Gotham
-                bLbl.TextSize = 11
-                bLbl.TextXAlignment = Enum.TextXAlignment.Left
-                bLbl.TextYAlignment = Enum.TextYAlignment.Top
-                bLbl.TextWrapped = true
-                bLbl.ZIndex = 8
-                bLbl.Parent = Card
-
-                return {
-                    SetText = function(newTitle, newBody)
-                        if newTitle then tLbl.Text = newTitle end
-                        if newBody then bLbl.Text = newBody end
-                    end
-                }
-            end
-
             function API:Dropdown(titleKey, optionEntries, defaultOptValue, cb)
                 local selectedVal = defaultOptValue or optionEntries[1].value
                 local expanded = false
@@ -2392,13 +1847,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                     searchEntry.Text = buildSearchText()
                     refreshOptionVisuals()
                 end)
-
-                return {
-                    SetValue = function(v)
-                        selectedVal = v
-                        refreshOptionVisuals()
-                    end
-                }
             end
 
             function API:Section(textKey)
@@ -2459,8 +1907,8 @@ local function runNicePrimeOnce(activeKeyRecord)
                 Knob.Parent = Switch
                 Instance.new("UICorner", Knob).CornerRadius = UDim.new(1, 0)
 
-                local function applyToggleVisual(val, invokeCb)
-                    active = (val == true)
+                Switch.MouseButton1Click:Connect(function()
+                    active = not active
                     V3_TweenService:Create(Switch, TweenInfo.new(0.16), {
                         BackgroundColor3 = active and Theme.Accent or Color3.fromRGB(255, 255, 255),
                         BackgroundTransparency = active and 0.12 or 0.78
@@ -2468,24 +1916,14 @@ local function runNicePrimeOnce(activeKeyRecord)
                     V3_TweenService:Create(Knob, TweenInfo.new(0.16), {
                         Position = active and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
                     }):Play()
-                    if invokeCb and cb then cb(active) end
-                end
-
-                Switch.MouseButton1Click:Connect(function()
-                    applyToggleVisual(not active, true)
                     Notify(L("hub_name"), L(textKey) .. ": " .. (active and L("state_on") or L("state_off")))
+                    if cb then cb(active) end
                 end)
 
                 RegisterLang(function()
                     lbl.Text = L(textKey)
                     searchEntry.Text = L(textKey):lower()
                 end)
-
-                return {
-                    SetState = function(v, invokeCb)
-                        applyToggleVisual(v, invokeCb)
-                    end
-                }
             end
 
             function API:Slider(textKey, minV, maxV, defV, cb)
@@ -2534,18 +1972,13 @@ local function runNicePrimeOnce(activeKeyRecord)
                 Fill.Parent = Bar
                 Instance.new("UICorner", Fill).CornerRadius = UDim.new(1, 0)
 
-                local function applySliderVal(newVal, invokeCb)
-                    val = math.clamp(math.floor(tonumber(newVal) or minV), minV, maxV)
-                    local pct = (val - minV) / math.max(1, (maxV - minV))
-                    num.Text = tostring(val)
-                    Fill.Size = UDim2.new(pct, 0, 1, 0)
-                    if invokeCb and cb then cb(val) end
-                end
-
                 local draggingSlider = false
                 local function setPct(input)
                     local p = math.clamp((input.Position.X - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X, 0, 1)
-                    applySliderVal(minV + (maxV - minV) * p, true)
+                    val = math.floor(minV + (maxV - minV) * p)
+                    num.Text = tostring(val)
+                    Fill.Size = UDim2.new(p, 0, 1, 0)
+                    if cb then cb(val) end
                 end
 
                 Bar.InputBegan:Connect(function(input)
@@ -2569,12 +2002,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                     lbl.Text = L(textKey)
                     searchEntry.Text = L(textKey):lower()
                 end)
-
-                return {
-                    SetValue = function(v, invokeCb)
-                        applySliderVal(v, invokeCb)
-                    end
-                }
             end
 
             function API:Button(textKey, confirmKey, cb)
@@ -2735,10 +2162,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             PvP_Aimlock = false,
             PvP_POV = false,
             PvP_POVRadius = 150,
-            MiniHUD5D = false,
-            HUDAllInfo = true,
-            PresetTheme = "GoldLiquid",
-            AutoSaveConfig = true,
         }
 
         local FarmState = {
@@ -2771,129 +2194,6 @@ local function runNicePrimeOnce(activeKeyRecord)
         local originalHitbox = setmetatable({}, {__mode = "k"})
         local CollectedChests = setmetatable({}, {__mode = "k"})
 
-        -- Áp dụng Preset Màu / Glass 5D
-        local function applyPresetTheme(presetKey)
-            local p = PRESET_THEMES[presetKey] or PRESET_THEMES.GoldLiquid
-            Theme.PresetName = presetKey
-            Theme.GlassBg = p.GlassBg
-            Theme.GlassTransparency = p.GlassTransparency
-            Theme.CardBg = p.CardBg
-            Theme.CardTransparency = p.CardTransparency
-            Theme.Accent = p.Accent
-            Theme.AccentSoft = p.AccentSoft
-            Theme.Stroke = p.Stroke
-
-            if MainFrame and MainFrame.Parent then
-                MainFrame.BackgroundColor3 = Theme.GlassBg
-                if menuOpen then
-                    MainFrame.BackgroundTransparency = Theme.GlassTransparency
-                end
-            end
-            if MainStroke and MainStroke.Parent then
-                MainStroke.Color = Theme.Stroke
-            end
-            if MainGradient and MainGradient.Parent then
-                MainGradient.Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, p.GradA),
-                    ColorSequenceKeypoint.new(0.5, p.GradB),
-                    ColorSequenceKeypoint.new(1, p.GradC)
-                })
-            end
-            if MiniHudFrame and MiniHudFrame.Parent then
-                MiniHudFrame.BackgroundColor3 = Theme.GlassBg
-                hudStroke.Color = Theme.Stroke
-                hudHeader.TextColor3 = Theme.AccentSoft
-            end
-            if VersionBadge and VersionBadge.Parent then
-                VersionBadge.BackgroundColor3 = Theme.Accent
-                VersionBadge.TextColor3 = Theme.AccentSoft
-            end
-            if LangToggleBtn and LangToggleBtn.Parent then
-                LangToggleBtn.BackgroundColor3 = Theme.Accent
-                LangToggleBtn.TextColor3 = Theme.AccentSoft
-            end
-            for _, item in ipairs(SearchItems) do
-                if item.Frame and item.Frame.Parent and item.Frame:IsA("Frame") then
-                    item.Frame.BackgroundColor3 = Theme.CardBg
-                    item.Frame.BackgroundTransparency = Theme.CardTransparency
-                end
-            end
-        end
-
-        -- Lưu & Nạp Cấu Hình (Không Cần Neol - hỗ trợ writefile/readfile + bộ nhớ phiên)
-        local memoryConfigStore = {}
-
-        local function serializeConfigTable()
-            return {
-                FarmMode = BF.FarmMode,
-                AutoQuest = BF.AutoQuest,
-                AutoMasteryFruit = BF.AutoMasteryFruit,
-                AutoMasterySword = BF.AutoMasterySword,
-                FastAttack = BF.FastAttack,
-                BringMob = BF.BringMob,
-                AutoHaki = BF.AutoHaki,
-                AutoKen = BF.AutoKen,
-                SelectedBoat = BF.SelectedBoat,
-                BoatSpeed = BF.BoatSpeed,
-                AutoMelee = BF.AutoMelee,
-                AutoDefense = BF.AutoDefense,
-                AutoSword = BF.AutoSword,
-                AutoGun = BF.AutoGun,
-                AutoFruitStat = BF.AutoFruitStat,
-                FarmDistance = BF.FarmDistance,
-                FlySpeed = BF.FlySpeed,
-                KillAuraRange = BF.KillAuraRange,
-                WalkSpeedVal = BF.WalkSpeedVal,
-                JumpPowerVal = BF.JumpPowerVal,
-                PvP_POVRadius = BF.PvP_POVRadius,
-                MiniHUD5D = BF.MiniHUD5D,
-                HUDAllInfo = BF.HUDAllInfo,
-                PresetTheme = BF.PresetTheme,
-                AutoSaveConfig = BF.AutoSaveConfig,
-                AntiAfk = antiAfkEnabled,
-            }
-        end
-
-        local function saveConfigNow(silent)
-            local payload = serializeConfigTable()
-            memoryConfigStore[userId] = payload
-            if type(writefile) == "function" then
-                pcall(function()
-                    writefile(getConfigFileName(), V3_HttpService:JSONEncode(payload))
-                end)
-            end
-            if not silent then
-                Notify(L("hub_name"), "Đã lưu cấu hình tài khoản!")
-            end
-        end
-
-        local function triggerAutoSave()
-            if autoSaveConfigEnabled then
-                saveConfigNow(true)
-            end
-        end
-
-        local function loadSavedConfigData()
-            if type(isfile) == "function" and type(readfile) == "function" then
-                local path = getConfigFileName()
-                local ok, raw = pcall(function()
-                    if isfile(path) then
-                        return readfile(path)
-                    end
-                    return nil
-                end)
-                if ok and type(raw) == "string" and raw ~= "" then
-                    local decOk, decoded = pcall(function()
-                        return V3_HttpService:JSONDecode(raw)
-                    end)
-                    if decOk and type(decoded) == "table" then
-                        return decoded
-                    end
-                end
-            end
-            return memoryConfigStore[userId]
-        end
-
         local function invokeCommF(...)
             local remotes = V3_ReplicatedStorage:FindFirstChild("Remotes")
             local commF = remotes and remotes:FindFirstChild("CommF_")
@@ -2919,51 +2219,6 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function flatDist(a, b)
             return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
-        end
-
-        local function getAccountStatsSnapshot()
-            local lv = 1
-            local beli = 0
-            local frag = 0
-            local race = "Unknown"
-
-            pcall(function()
-                local data = V3_LocalPlayer:FindFirstChild("Data")
-                if data then
-                    if data:FindFirstChild("Level") then lv = tonumber(data.Level.Value) or lv end
-                    if data:FindFirstChild("Beli") then beli = tonumber(data.Beli.Value) or beli end
-                    if data:FindFirstChild("Fragments") then frag = tonumber(data.Fragments.Value) or frag end
-                    if data:FindFirstChild("Race") then race = tostring(data.Race.Value) end
-                end
-            end)
-
-            local hp, maxHp = 0, 0
-            local posText = "N/A"
-            local char, hrp, hum = getChar()
-            if hum then
-                hp = math.floor(hum.Health)
-                maxHp = math.floor(hum.MaxHealth)
-            end
-            if hrp then
-                posText = string.format("%d, %d, %d", math.floor(hrp.Position.X), math.floor(hrp.Position.Y), math.floor(hrp.Position.Z))
-            end
-
-            local pingMs = 0
-            pcall(function()
-                local netItem = V3_Stats and V3_Stats:FindFirstChild("Network") and V3_Stats.Network:FindFirstChild("ServerStatsItem") and V3_Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
-                if netItem then
-                    pingMs = math.floor(tonumber(netItem:GetValue()) or 0)
-                end
-            end)
-
-            local rec = sharedActiveRecord or activeKeyRecord
-            local keyLeft = rec and rec.expiresAt and formatCompactCountdown(rec.expiresAt - os.time()) or "00:00:00"
-
-            return {
-                lv = lv, beli = beli, frag = frag, race = race,
-                hp = hp, maxHp = maxHp, posText = posText,
-                pingMs = pingMs, keyLeft = keyLeft
-            }
         end
 
         local function findMirageIslandPos()
@@ -4730,7 +3985,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             end)
         end)
 
-        -- Khởi tạo đầy đủ các Tab (bao gồm HUD 5D & Cấu Hình, Nhật Ký Cập Nhật, Admin Panel, Cài Đặt)
+        -- Khởi tạo đầy đủ các Tab (bao gồm Tab Cài Đặt)
         local Tab1 = CreateTab("tab_autofarm", "⚔")
         local TabPvP = CreateTab("tab_pvp", "🎯")
         local TabSea = CreateTab("tab_sea", "🌊")
@@ -4741,15 +3996,11 @@ local function runNicePrimeOnce(activeKeyRecord)
         local Tab3 = CreateTab("tab_fruit", "🍎")
         local Tab4 = CreateTab("tab_tp", "🧭")
         local Tab5 = CreateTab("tab_vis", "✦")
-        local TabHudCfg = CreateTab("tab_hud_cfg", "📊")
-        local TabUpdates = CreateTab("tab_updates", "🆕")
-        local TabAdmin = CreateTab("tab_admin", "👑")
         local TabSettings = CreateTab("tab_settings", "⚙")
 
         local ProfileCard = Tab1:PlayerProfileBanner()
         local EliteStatusCard = Tab1:EliteHunterStatusCard()
 
-        local currentFpsValue = 60
         task.spawn(function()
             local frameCount = 0
             local lastTick = os.clock()
@@ -4758,40 +4009,21 @@ local function runNicePrimeOnce(activeKeyRecord)
                 local now = os.clock()
                 if now - lastTick >= 0.5 then
                     local fps = math.floor(frameCount / (now - lastTick) + 0.5)
-                    currentFpsValue = fps
                     frameCount = 0
                     lastTick = now
                     ProfileCard.SetFPS(fps)
                     ProfileCard.SetSubInfo(L("profile_sub", getModeLocalizedLabel(BF.FarmMode), tostring(getLevel())))
                     EliteStatusCard.SetAvailable(checkEliteHunterAvailable())
-
-                    if MiniHudFrame and MiniHudFrame.Visible then
-                        local snap = getAccountStatsSnapshot()
-                        if showHudAllInfo then
-                            hudBody.Text = string.format(
-                                "Acc: %s (ID:%d)\nLv:%d | Tộc:%s | HP:%d/%d\nBeli:%d | Frag:%d\nKey:%s | FPS:%d | Ping:%dms\nVị trí: %s",
-                                V3_LocalPlayer.Name, userId, snap.lv, snap.race,
-                                snap.hp, snap.maxHp, snap.beli, snap.frag,
-                                snap.keyLeft, currentFpsValue, snap.pingMs, snap.posText
-                            )
-                        else
-                            hudBody.Text = string.format(
-                                "%s | Lv:%d | Tộc:%s\nKey:%s | FPS:%d",
-                                V3_LocalPlayer.Name, snap.lv, snap.race, snap.keyLeft, currentFpsValue
-                            )
-                        end
-                    end
                 end
             end)
         end)
 
         Tab1:Section("sec_select_farm")
-        local farmModeDD = Tab1:Dropdown("dd_farm", FARM_MODE_OPTIONS, BF.FarmMode, function(selectedMode)
+        Tab1:Dropdown("dd_farm", FARM_MODE_OPTIONS, BF.FarmMode, function(selectedMode)
             BF.FarmMode = selectedMode
             FarmState.WaitingNewMobSince = nil
             FarmState.AllowFallbackOldQuest = false
             ProfileCard.SetSubInfo(L("profile_sub", getModeLocalizedLabel(BF.FarmMode), tostring(getLevel())))
-            triggerAutoSave()
         end)
 
         Tab1:Toggle("tog_autofarm", false, function(v)
@@ -4807,7 +4039,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 restoreHitboxes()
             end
         end)
-        local autoQuestTog = Tab1:Toggle("tog_autoquest", true, function(v) BF.AutoQuest = v; triggerAutoSave() end)
+        Tab1:Toggle("tog_autoquest", true, function(v) BF.AutoQuest = v end)
         Tab1:Toggle("tog_autoboss", false, function(v) BF.AutoBoss = v end)
         Tab1:Toggle("tog_autochest", false, function(v)
             BF.AutoChest = v
@@ -4817,11 +4049,11 @@ local function runNicePrimeOnce(activeKeyRecord)
         end)
 
         Tab1:Section("sec_mastery_farm")
-        local mastFruitTog = Tab1:Toggle("tog_mast_fruit", false, function(v) BF.AutoMasteryFruit = v; triggerAutoSave() end)
-        local mastSwordTog = Tab1:Toggle("tog_mast_sword", false, function(v) BF.AutoMasterySword = v; triggerAutoSave() end)
-        local fastAtkTog = Tab1:Toggle("tog_fast_atk", true, function(v) BF.FastAttack = v; triggerAutoSave() end)
-        local bringMobTog = Tab1:Toggle("tog_bring_mob", false, function(v) BF.BringMob = v; triggerAutoSave() end)
-        local farmDistSld = Tab1:Slider("sld_farm_dist", 5, 45, 12, function(v) BF.FarmDistance = v; triggerAutoSave() end)
+        Tab1:Toggle("tog_mast_fruit", false, function(v) BF.AutoMasteryFruit = v end)
+        Tab1:Toggle("tog_mast_sword", false, function(v) BF.AutoMasterySword = v end)
+        Tab1:Toggle("tog_fast_atk", true, function(v) BF.FastAttack = v end)
+        Tab1:Toggle("tog_bring_mob", false, function(v) BF.BringMob = v end)
+        Tab1:Slider("sld_farm_dist", 5, 45, 12, function(v) BF.FarmDistance = v end)
 
         TabPvP:Section("sec_pvp_esp")
         TabPvP:Toggle("tog_pvp_esp", false, function(v)
@@ -4845,14 +4077,13 @@ local function runNicePrimeOnce(activeKeyRecord)
             BF.PvP_POV = v
             POVCircleGui.Visible = v
         end)
-        local povRadSld = TabPvP:Slider("sld_pov_rad", 60, 320, 150, function(v)
+        TabPvP:Slider("sld_pov_rad", 60, 320, 150, function(v)
             BF.PvP_POVRadius = v
             POVCircleGui.Size = UDim2.new(0, v * 2, 0, v * 2)
-            triggerAutoSave()
         end)
 
         TabSea:Section("sec_sea")
-        local boatDD = TabSea:Dropdown("dd_boat", {
+        TabSea:Dropdown("dd_boat", {
             { value = "Guardian", rawLabel = "Guardian" },
             { value = "Beast Hunter", rawLabel = "Beast Hunter" },
             { value = "Lantern", rawLabel = "Lantern" },
@@ -4860,7 +4091,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             { value = "Brigade", rawLabel = "Brigade" },
         }, BF.SelectedBoat, function(b)
             BF.SelectedBoat = b
-            triggerAutoSave()
         end)
         TabSea:Toggle("tog_sea", false, function(v)
             BF.AutoSeaEvent = v
@@ -4873,9 +4103,8 @@ local function runNicePrimeOnce(activeKeyRecord)
                 stopBoatPhysics(b, s)
             end
         end)
-        local boatSpdSld = TabSea:Slider("sld_boat_spd", 120, 450, 280, function(v)
+        TabSea:Slider("sld_boat_spd", 120, 450, 280, function(v)
             BF.BoatSpeed = v
-            triggerAutoSave()
         end)
         TabSea:Button("btn_tiki_dock", nil, function()
             local _, hrp = getChar()
@@ -4940,17 +4169,17 @@ local function runNicePrimeOnce(activeKeyRecord)
         end)
 
         Tab2:Section("sec_combat")
-        local hakiTog = Tab2:Toggle("tog_haki", true, function(v) BF.AutoHaki = v; triggerAutoSave() end)
-        local kenTog = Tab2:Toggle("tog_ken", false, function(v) BF.AutoKen = v; triggerAutoSave() end)
+        Tab2:Toggle("tog_haki", true, function(v) BF.AutoHaki = v end)
+        Tab2:Toggle("tog_ken", false, function(v) BF.AutoKen = v end)
         Tab2:Toggle("tog_killaura", false, function(v)
             BF.KillAura = v
             if not v then
                 restoreHitboxes()
             end
         end)
-        local auraRngSld = Tab2:Slider("sld_aura_rng", 20, 150, 65, function(v) BF.KillAuraRange = v; triggerAutoSave() end)
-        local wsSld = Tab2:Slider("sld_ws", 16, 350, 120, function(v) BF.WalkSpeedVal = v; triggerAutoSave() end)
-        local jpSld = Tab2:Slider("sld_jp", 50, 250, 60, function(v) BF.JumpPowerVal = v; triggerAutoSave() end)
+        Tab2:Slider("sld_aura_rng", 20, 150, 65, function(v) BF.KillAuraRange = v end)
+        Tab2:Slider("sld_ws", 16, 350, 120, function(v) BF.WalkSpeedVal = v end)
+        Tab2:Slider("sld_jp", 50, 250, 60, function(v) BF.JumpPowerVal = v end)
 
         Tab3:Section("sec_fruit")
         Tab3:Button("btn_rand_fruit", "conf_rand_fruit", function()
@@ -4964,11 +4193,11 @@ local function runNicePrimeOnce(activeKeyRecord)
         end)
 
         Tab3:Section("sec_stats")
-        local stMeleeTog = Tab3:Toggle("tog_st_melee", false, function(v) BF.AutoMelee = v; triggerAutoSave() end)
-        local stDefTog = Tab3:Toggle("tog_st_def", false, function(v) BF.AutoDefense = v; triggerAutoSave() end)
-        local stSwordTog = Tab3:Toggle("tog_st_sword", false, function(v) BF.AutoSword = v; triggerAutoSave() end)
-        local stGunTog = Tab3:Toggle("tog_st_gun", false, function(v) BF.AutoGun = v; triggerAutoSave() end)
-        local stFruitTog = Tab3:Toggle("tog_st_fruit", false, function(v) BF.AutoFruitStat = v; triggerAutoSave() end)
+        Tab3:Toggle("tog_st_melee", false, function(v) BF.AutoMelee = v end)
+        Tab3:Toggle("tog_st_def", false, function(v) BF.AutoDefense = v end)
+        Tab3:Toggle("tog_st_sword", false, function(v) BF.AutoSword = v end)
+        Tab3:Toggle("tog_st_gun", false, function(v) BF.AutoGun = v end)
+        Tab3:Toggle("tog_st_fruit", false, function(v) BF.AutoFruitStat = v end)
 
         Tab4:Section("sec_world_tp")
         Tab4:Button("btn_sea1", "conf_sea1", function()
@@ -5016,10 +4245,9 @@ local function runNicePrimeOnce(activeKeyRecord)
         end)
 
         Tab5:Section("sec_glass_fps")
-        local glassSld = Tab5:Slider("sld_glass", 0, 75, 24, function(v)
+        Tab5:Slider("sld_glass", 0, 75, 24, function(v)
             Theme.GlassTransparency = v / 100
             if menuOpen then MainFrame.BackgroundTransparency = Theme.GlassTransparency end
-            triggerAutoSave()
         end)
         Tab5:Button("btn_fps", "conf_fps", function()
             for _, obj in ipairs(V3_Workspace:GetDescendants()) do
@@ -5031,121 +4259,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             end
         end)
 
-        -- Tab HUD 5D & Cấu Hình (Mini HUD Acc + Preset Màu/Glass + Lưu Cấu Hình Không Neol)
-        TabHudCfg:Section("sec_hud_5d")
-        local miniHudTog = TabHudCfg:Toggle("tog_mini_hud", false, function(v)
-            BF.MiniHUD5D = v
-            MiniHudFrame.Visible = v
-            triggerAutoSave()
-        end)
-        local hudAllTog = TabHudCfg:Toggle("tog_hud_all_info", true, function(v)
-            BF.HUDAllInfo = v
-            showHudAllInfo = v
-            triggerAutoSave()
-        end)
-        TabHudCfg:Button("btn_hud_reset_pos", nil, function()
-            MiniHudFrame.Position = MINI_HUD_DEFAULT_POS
-        end)
-
-        TabHudCfg:Section("sec_preset_glass")
-        local presetDD = TabHudCfg:Dropdown("dd_preset_theme", {
-            { value = "GoldLiquid", rawLabel = "Gold Liquid (Mặc Định)" },
-            { value = "CyberCyan", rawLabel = "Cyber Cyan Glass" },
-            { value = "NeonViolet", rawLabel = "Neon Violet 5D" },
-            { value = "CrimsonGlass", rawLabel = "Crimson Glass" },
-            { value = "EmeraldFlux", rawLabel = "Emerald Flux Glass" },
-        }, BF.PresetTheme, function(pKey)
-            BF.PresetTheme = pKey
-            applyPresetTheme(pKey)
-            triggerAutoSave()
-        end)
-
-        TabHudCfg:Section("sec_config_save")
-        local autoSaveTog = TabHudCfg:Toggle("tog_autosave_cfg", true, function(v)
-            BF.AutoSaveConfig = v
-            autoSaveConfigEnabled = v
-            if v then saveConfigNow(true) end
-        end)
-        TabHudCfg:Button("btn_save_cfg", nil, function()
-            saveConfigNow(false)
-        end)
-
-        local function applySavedConfigToUI(cfg)
-            if type(cfg) ~= "table" then return end
-            if cfg.FarmMode then BF.FarmMode = cfg.FarmMode; farmModeDD.SetValue(cfg.FarmMode) end
-            if cfg.AutoQuest ~= nil then BF.AutoQuest = cfg.AutoQuest; autoQuestTog.SetState(cfg.AutoQuest, false) end
-            if cfg.AutoMasteryFruit ~= nil then BF.AutoMasteryFruit = cfg.AutoMasteryFruit; mastFruitTog.SetState(cfg.AutoMasteryFruit, false) end
-            if cfg.AutoMasterySword ~= nil then BF.AutoMasterySword = cfg.AutoMasterySword; mastSwordTog.SetState(cfg.AutoMasterySword, false) end
-            if cfg.FastAttack ~= nil then BF.FastAttack = cfg.FastAttack; fastAtkTog.SetState(cfg.FastAttack, false) end
-            if cfg.BringMob ~= nil then BF.BringMob = cfg.BringMob; bringMobTog.SetState(cfg.BringMob, false) end
-            if cfg.AutoHaki ~= nil then BF.AutoHaki = cfg.AutoHaki; hakiTog.SetState(cfg.AutoHaki, false) end
-            if cfg.AutoKen ~= nil then BF.AutoKen = cfg.AutoKen; kenTog.SetState(cfg.AutoKen, false) end
-            if cfg.SelectedBoat then BF.SelectedBoat = cfg.SelectedBoat; boatDD.SetValue(cfg.SelectedBoat) end
-            if cfg.BoatSpeed then BF.BoatSpeed = cfg.BoatSpeed; boatSpdSld.SetValue(cfg.BoatSpeed, false) end
-            if cfg.AutoMelee ~= nil then BF.AutoMelee = cfg.AutoMelee; stMeleeTog.SetState(cfg.AutoMelee, false) end
-            if cfg.AutoDefense ~= nil then BF.AutoDefense = cfg.AutoDefense; stDefTog.SetState(cfg.AutoDefense, false) end
-            if cfg.AutoSword ~= nil then BF.AutoSword = cfg.AutoSword; stSwordTog.SetState(cfg.AutoSword, false) end
-            if cfg.AutoGun ~= nil then BF.AutoGun = cfg.AutoGun; stGunTog.SetState(cfg.AutoGun, false) end
-            if cfg.AutoFruitStat ~= nil then BF.AutoFruitStat = cfg.AutoFruitStat; stFruitTog.SetState(cfg.AutoFruitStat, false) end
-            if cfg.FarmDistance then BF.FarmDistance = cfg.FarmDistance; farmDistSld.SetValue(cfg.FarmDistance, false) end
-            if cfg.FlySpeed then BF.FlySpeed = cfg.FlySpeed end
-            if cfg.KillAuraRange then BF.KillAuraRange = cfg.KillAuraRange; auraRngSld.SetValue(cfg.KillAuraRange, false) end
-            if cfg.WalkSpeedVal then BF.WalkSpeedVal = cfg.WalkSpeedVal; wsSld.SetValue(cfg.WalkSpeedVal, false) end
-            if cfg.JumpPowerVal then BF.JumpPowerVal = cfg.JumpPowerVal; jpSld.SetValue(cfg.JumpPowerVal, false) end
-            if cfg.PvP_POVRadius then BF.PvP_POVRadius = cfg.PvP_POVRadius; povRadSld.SetValue(cfg.PvP_POVRadius, false); POVCircleGui.Size = UDim2.new(0, cfg.PvP_POVRadius * 2, 0, cfg.PvP_POVRadius * 2) end
-            if cfg.HUDAllInfo ~= nil then BF.HUDAllInfo = cfg.HUDAllInfo; showHudAllInfo = cfg.HUDAllInfo; hudAllTog.SetState(cfg.HUDAllInfo, false) end
-            if cfg.MiniHUD5D ~= nil then BF.MiniHUD5D = cfg.MiniHUD5D; MiniHudFrame.Visible = cfg.MiniHUD5D; miniHudTog.SetState(cfg.MiniHUD5D, false) end
-            if cfg.PresetTheme then BF.PresetTheme = cfg.PresetTheme; presetDD.SetValue(cfg.PresetTheme); applyPresetTheme(cfg.PresetTheme) end
-            if cfg.AutoSaveConfig ~= nil then BF.AutoSaveConfig = cfg.AutoSaveConfig; autoSaveConfigEnabled = cfg.AutoSaveConfig; autoSaveTog.SetState(cfg.AutoSaveConfig, false) end
-            if cfg.AntiAfk ~= nil then antiAfkEnabled = cfg.AntiAfk end
-            ProfileCard.SetSubInfo(L("profile_sub", getModeLocalizedLabel(BF.FarmMode), tostring(getLevel())))
-        end
-
-        TabHudCfg:Button("btn_load_cfg", nil, function()
-            local loaded = loadSavedConfigData()
-            if loaded then
-                applySavedConfigToUI(loaded)
-                Notify(L("hub_name"), "Đã nạp cấu hình đã lưu!")
-            else
-                Notify(L("hub_name"), "Chưa có cấu hình lưu sẵn cho tài khoản này.")
-            end
-        end)
-
-        TabHudCfg:Button("btn_reset_cfg", nil, function()
-            applySavedConfigToUI({
-                FarmMode = "Level", AutoQuest = true, AutoMasteryFruit = false, AutoMasterySword = false,
-                FastAttack = true, BringMob = false, AutoHaki = true, AutoKen = false,
-                SelectedBoat = "Guardian", BoatSpeed = 280, AutoMelee = false, AutoDefense = false,
-                AutoSword = false, AutoGun = false, AutoFruitStat = false, FarmDistance = 12,
-                FlySpeed = 175, KillAuraRange = 65, WalkSpeedVal = 120, JumpPowerVal = 60,
-                PvP_POVRadius = 150, MiniHUD5D = false, HUDAllInfo = true,
-                PresetTheme = "GoldLiquid", AutoSaveConfig = true, AntiAfk = true
-            })
-            glassSld.SetValue(24, true)
-            Notify(L("hub_name"), "Đã khôi phục cấu hình mặc định!")
-        end)
-
-        -- Tab Nhật Ký Cập Nhật (Hiển Thị Tất Cả Update Đã Thêm Vô)
-        for _, entry in ipairs(UPDATE_CHANGELOG) do
-            local lines = table.concat(entry.items, "\n• ")
-            TabUpdates:InfoBlock(
-                "[" .. entry.ver .. "] " .. entry.title,
-                "• " .. lines,
-                84
-            )
-        end
-
-        -- Tab Admin Panel (Thông tin & điều khiển nhanh cho Monkeynicehihi)
-        TabAdmin:InfoBlock(
-            "👑 Tài Khoản Admin: " .. ADMIN_USERNAME,
-            "Acc hiện tại: " .. tostring(V3_LocalPlayer.Name) .. (isAdminAccount and " [ĐÃ XÁC THỰC ADMIN]" or " [KHÔNG PHẢI ADMIN]") ..
-            "\nGóc màn hình có Panel điều khiển riêng: Chat cho mọi người xem + Tạo Key & Thời Hạn.",
-            82
-        )
-        TabAdmin:Button("btn_toggle_admin_panel", nil, function()
-            AdminCornerPanel.Visible = not AdminCornerPanel.Visible
-        end)
-
         -- Tab Cài Đặt + Nút Thêm Giờ Key
         TabSettings:Section("sec_key_mgr")
         TabSettings:Button("btn_add_key_time", nil, function()
@@ -5155,23 +4268,28 @@ local function runNicePrimeOnce(activeKeyRecord)
         TabSettings:Section("sec_menu_cfg")
         TabSettings:Toggle("tog_anti_afk", true, function(v)
             antiAfkEnabled = v
-            triggerAutoSave()
         end)
         TabSettings:Slider("sld_glass", 0, 75, 24, function(v)
             Theme.GlassTransparency = v / 100
             if menuOpen then MainFrame.BackgroundTransparency = Theme.GlassTransparency end
-            triggerAutoSave()
         end)
         TabSettings:Button("btn_reset_toggle_pos", nil, function()
             ToggleImgBtn.Position = TOGGLE_DEFAULT_POS
             syncToggleFramePosition()
         end)
 
-        -- Tự động nạp cấu hình đã lưu khi mở hub
-        local initialCfg = loadSavedConfigData()
-        if initialCfg then
-            applySavedConfigToUI(initialCfg)
-        end
+        AX_ApplyStagedPatches({
+            ScreenGui = ScreenGui,
+            MainFrame = MainFrame,
+            BF = BF,
+            Notify = Notify,
+            CreateTab = CreateTab,
+            Tabs = {
+                Tab1 = Tab1, TabPvP = TabPvP, TabSea = TabSea, TabRaceV4 = TabRaceV4,
+                TabHop = TabHop, TabRaid = TabRaid, Tab2 = Tab2, Tab3 = Tab3,
+                Tab4 = Tab4, Tab5 = Tab5, TabSettings = TabSettings
+            }
+        })
 
         local function applyV3Language(newLang)
             V3_Lang = (newLang == "en") and "en" or "vi"
@@ -5210,338 +4328,592 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         task.spawn(function()
             local statusStages = {
-                {pct = 20,  textKey = "loading_20",  delay = 0.08},
-                {pct = 50,  textKey = "loading_50",  delay = 0.08},
-                {pct = 80,  textKey = "loading_80",  delay = 0.08},
-                {pct = 100, textKey = "loading_100", delay = 0.12},
+                {pct = 20,  key = "loading_20"},
+                {pct = 50,  key = "loading_50"},
+                {pct = 80,  key = "loading_80"},
+                {pct = 100, key = "loading_100"}
             }
-            for _, stg in ipairs(statusStages) do
-                if loadingFinished or not LoadingFrame.Parent then break end
-                LoadSub.Text = L(stg.textKey)
-                LoadPercent.Text = tostring(stg.pct) .. "%"
-                V3_TweenService:Create(LoadFill, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Size = UDim2.new(stg.pct / 100, 0, 1, 0)
-                }):Play()
-                task.wait(stg.delay)
+
+            local stageIdx = 1
+            for p = 0, 100 do
+                if loadingFinished or not LoadingFrame or not LoadingFrame.Parent then
+                    break
+                end
+                LoadPercent.Text = tostring(p) .. "%"
+                LoadFill.Size = UDim2.new(p / 100, 0, 1, 0)
+
+                if statusStages[stageIdx] and p >= statusStages[stageIdx].pct then
+                    LoadSub.Text = L(statusStages[stageIdx].key)
+                    stageIdx += 1
+                end
+
+                task.wait(0.012)
             end
-            task.wait(0.1)
+
+            task.wait(0.15)
             finishLoadingToNotice()
         end)
 
-        task.delay(2.5, function()
+        task.delay(2.6, function()
             finishLoadingToNotice()
         end)
     end)
 end
 
-create5DKeySystem = function(existingRecord, wasExpired, isAddTimeMode)
-    if activeKeyGui and activeKeyGui.Parent then
-        activeKeyGui:Destroy()
-        activeKeyGui = nil
+create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
+    local oldGui = parentGui:FindFirstChild("NicePrime5DKeyGui")
+    if oldGui then
+        oldGui:Destroy()
     end
 
-    local currentRecord = existingRecord or loadSavedKeyForAccount()
-    local addMode = (isAddTimeMode == true)
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "NicePrime5DKeyGui"
+    screenGui.ResetOnSpawn = false
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.Parent = parentGui
+    activeKeyGui = screenGui
 
-    local gui = Instance.new("ScreenGui")
-    gui.Name = "NicePrimeHub_5D_KeySystem"
-    gui.ResetOnSpawn = false
-    gui.DisplayOrder = 1000
-    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    gui.Parent = parentGui
-    activeKeyGui = gui
+    local backdrop = Instance.new("Frame")
+    backdrop.Name = "Backdrop"
+    backdrop.Size = UDim2.new(1, 0, 1, 0)
+    backdrop.BackgroundColor3 = Color3.fromRGB(4, 6, 12)
+    backdrop.BackgroundTransparency = 0.42
+    backdrop.BorderSizePixel = 0
+    backdrop.Parent = screenGui
 
-    local overlay = Instance.new("Frame")
-    overlay.Size = UDim2.new(1, 0, 1, 0)
-    overlay.BackgroundColor3 = Color3.fromRGB(6, 8, 16)
-    overlay.BackgroundTransparency = addMode and 0.45 or 0.25
-    overlay.BorderSizePixel = 0
-    overlay.ZIndex = 1
-    overlay.Parent = gui
+    local cardW, cardH = 420, 284
+    local baseX, baseY = -cardW / 2, -cardH / 2
 
-    local card = Instance.new("Frame")
-    card.Name = "KeyCard5D"
-    card.AnchorPoint = Vector2.new(0.5, 0.5)
-    card.Size = UDim2.new(0, 410, 0, 290)
-    card.Position = UDim2.new(0.5, 0, 0.5, 0)
-    card.BackgroundColor3 = Color3.fromRGB(16, 22, 38)
-    card.BackgroundTransparency = 0.14
-    card.BorderSizePixel = 0
-    card.ZIndex = 3
-    card.Parent = overlay
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 20)
+    local layerBack = Instance.new("Frame")
+    layerBack.Name = "Layer5DBack"
+    layerBack.Size = UDim2.new(0, cardW, 0, cardH)
+    layerBack.Position = UDim2.new(0.5, baseX + 10, 0.5, baseY + 10)
+    layerBack.BackgroundColor3 = Color3.fromRGB(0, 175, 255)
+    layerBack.BackgroundTransparency = 0.78
+    layerBack.BorderSizePixel = 0
+    layerBack.Parent = screenGui
 
-    local stroke = Instance.new("UIStroke", card)
-    stroke.Color = Color3.fromRGB(95, 190, 255)
-    stroke.Thickness = 1.6
-    stroke.Transparency = 0.2
+    local layerBackCorner = Instance.new("UICorner")
+    layerBackCorner.CornerRadius = UDim.new(0, 20)
+    layerBackCorner.Parent = layerBack
 
-    local titleLbl = Instance.new("TextLabel")
-    titleLbl.Size = UDim2.new(1, -155, 0, 26)
-    titleLbl.Position = UDim2.new(0, 16, 0, 12)
-    titleLbl.BackgroundTransparency = 1
-    titleLbl.Text = addMode and T("title_add") or T("title")
-    titleLbl.TextColor3 = Color3.fromRGB(235, 246, 255)
-    titleLbl.Font = Enum.Font.GothamBold
-    titleLbl.TextSize = 15
-    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-    titleLbl.ZIndex = 4
-    titleLbl.Parent = card
+    local layerMid = Instance.new("Frame")
+    layerMid.Name = "Layer5DMid"
+    layerMid.Size = UDim2.new(0, cardW, 0, cardH)
+    layerMid.Position = UDim2.new(0.5, baseX + 5, 0.5, baseY + 5)
+    layerMid.BackgroundColor3 = Color3.fromRGB(20, 28, 48)
+    layerMid.BackgroundTransparency = 0.35
+    layerMid.BorderSizePixel = 0
+    layerMid.Parent = screenGui
 
-    local langBtn = Instance.new("TextButton")
-    langBtn.Size = UDim2.new(0, 130, 0, 26)
-    langBtn.Position = UDim2.new(1, -144, 0, 12)
-    langBtn.BackgroundColor3 = Color3.fromRGB(28, 42, 72)
-    langBtn.BackgroundTransparency = 0.2
-    langBtn.Text = T("lang_btn")
-    langBtn.TextColor3 = Color3.fromRGB(145, 220, 255)
-    langBtn.Font = Enum.Font.GothamBold
-    langBtn.TextSize = 10
-    langBtn.ZIndex = 5
-    langBtn.Parent = card
-    Instance.new("UICorner", langBtn).CornerRadius = UDim.new(1, 0)
+    local layerMidCorner = Instance.new("UICorner")
+    layerMidCorner.CornerRadius = UDim.new(0, 20)
+    layerMidCorner.Parent = layerMid
 
-    local expiryLbl = Instance.new("TextLabel")
-    expiryLbl.Size = UDim2.new(1, -32, 0, 20)
-    expiryLbl.Position = UDim2.new(0, 16, 0, 40)
-    expiryLbl.BackgroundTransparency = 1
-    expiryLbl.Text = T("expiry_prefix") .. " " .. T("expiry_none")
-    expiryLbl.TextColor3 = Color3.fromRGB(120, 235, 180)
-    expiryLbl.Font = Enum.Font.GothamBold
-    expiryLbl.TextSize = 12
-    expiryLbl.TextXAlignment = Enum.TextXAlignment.Left
-    expiryLbl.ZIndex = 4
-    expiryLbl.Parent = card
+    local layerMidStroke = Instance.new("UIStroke")
+    layerMidStroke.Color = Color3.fromRGB(80, 160, 255)
+    layerMidStroke.Thickness = 1
+    layerMidStroke.Transparency = 0.65
+    layerMidStroke.Parent = layerMid
 
-    local subLbl = Instance.new("TextLabel")
-    subLbl.Size = UDim2.new(1, -32, 0, 20)
-    subLbl.Position = UDim2.new(0, 16, 0, 62)
-    subLbl.BackgroundTransparency = 1
-    subLbl.Text = wasExpired and T("sub_re_getkey") or (addMode and T("sub_add_time") or T("sub_enter"))
-    subLbl.TextColor3 = wasExpired and Color3.fromRGB(255, 145, 145) or Color3.fromRGB(165, 195, 225)
-    subLbl.Font = Enum.Font.Gotham
-    subLbl.TextSize = 11
-    subLbl.TextXAlignment = Enum.TextXAlignment.Left
-    subLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    subLbl.ZIndex = 4
-    subLbl.Parent = card
+    local mainCard = Instance.new("Frame")
+    mainCard.Name = "Main5DCard"
+    mainCard.Size = UDim2.new(0, cardW, 0, cardH)
+    mainCard.Position = UDim2.new(0.5, baseX, 0.5, baseY)
+    mainCard.BackgroundColor3 = Color3.fromRGB(11, 14, 22)
+    mainCard.BackgroundTransparency = 0.06
+    mainCard.BorderSizePixel = 0
+    mainCard.Parent = screenGui
 
-    local hintLbl = Instance.new("TextLabel")
-    hintLbl.Size = UDim2.new(1, -32, 0, 18)
-    hintLbl.Position = UDim2.new(0, 16, 0, 82)
-    hintLbl.BackgroundTransparency = 1
-    hintLbl.Text = T("admin_hint")
-    hintLbl.TextColor3 = Color3.fromRGB(255, 215, 115)
-    hintLbl.Font = Enum.Font.GothamMedium
-    hintLbl.TextSize = 10
-    hintLbl.TextXAlignment = Enum.TextXAlignment.Left
-    hintLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    hintLbl.ZIndex = 4
-    hintLbl.Parent = card
+    local mainCorner = Instance.new("UICorner")
+    mainCorner.CornerRadius = UDim.new(0, 20)
+    mainCorner.Parent = mainCard
 
-    local inputBox = Instance.new("TextBox")
-    inputBox.Size = UDim2.new(1, -32, 0, 40)
-    inputBox.Position = UDim2.new(0, 16, 0, 108)
-    inputBox.BackgroundColor3 = Color3.fromRGB(10, 15, 28)
-    inputBox.BackgroundTransparency = 0.15
-    inputBox.PlaceholderText = T("placeholder")
-    inputBox.PlaceholderColor3 = Color3.fromRGB(125, 150, 180)
-    inputBox.Text = ""
-    inputBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-    inputBox.Font = Enum.Font.GothamMedium
-    inputBox.TextSize = 13
-    inputBox.ClearTextOnFocus = false
-    inputBox.ZIndex = 4
-    inputBox.Parent = card
-    Instance.new("UICorner", inputBox).CornerRadius = UDim.new(0, 12)
+    local mainGradient = Instance.new("UIGradient")
+    mainGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 36, 58)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(12, 15, 24)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 26, 44))
+    })
+    mainGradient.Rotation = 35
+    mainGradient.Parent = mainCard
 
-    local statusLbl = Instance.new("TextLabel")
-    statusLbl.Size = UDim2.new(1, -32, 0, 34)
-    statusLbl.Position = UDim2.new(0, 16, 0, 154)
-    statusLbl.BackgroundTransparency = 1
-    statusLbl.Text = wasExpired and T("expired_alert") or ""
-    statusLbl.TextColor3 = Color3.fromRGB(255, 120, 120)
-    statusLbl.Font = Enum.Font.GothamMedium
-    statusLbl.TextSize = 11
-    statusLbl.TextWrapped = true
-    statusLbl.ZIndex = 4
-    statusLbl.Parent = card
+    local mainStroke = Instance.new("UIStroke")
+    mainStroke.Color = Color3.fromRGB(0, 210, 255)
+    mainStroke.Thickness = 1.6
+    mainStroke.Transparency = 0.18
+    mainStroke.Parent = mainCard
+
+    local topAccent = Instance.new("Frame")
+    topAccent.Name = "TopAccent"
+    topAccent.Size = UDim2.new(1, -48, 0, 2)
+    topAccent.Position = UDim2.new(0, 24, 0, 0)
+    topAccent.BackgroundColor3 = Color3.fromRGB(0, 220, 255)
+    topAccent.BorderSizePixel = 0
+    topAccent.Parent = mainCard
+
+    local topAccentCorner = Instance.new("UICorner")
+    topAccentCorner.CornerRadius = UDim.new(1, 0)
+    topAccentCorner.Parent = topAccent
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(0, 205, 0, 28)
+    titleLabel.Position = UDim2.new(0, 18, 0, 14)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = isAddDurationMode and T("title_add") or T("title")
+    titleLabel.TextColor3 = Color3.fromRGB(242, 248, 255)
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.TextSize = 14
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = mainCard
+
+    local langSwitchBtn = Instance.new("TextButton")
+    langSwitchBtn.Name = "LanguageSwitchButton"
+    langSwitchBtn.Size = UDim2.new(0, 174, 0, 26)
+    langSwitchBtn.Position = UDim2.new(1, -192, 0, 15)
+    langSwitchBtn.BackgroundColor3 = Color3.fromRGB(24, 34, 54)
+    langSwitchBtn.BackgroundTransparency = 0.15
+    langSwitchBtn.BorderSizePixel = 0
+    langSwitchBtn.Text = T("lang_btn")
+    langSwitchBtn.TextColor3 = Color3.fromRGB(224, 236, 250)
+    langSwitchBtn.Font = Enum.Font.GothamMedium
+    langSwitchBtn.TextSize = 11
+    langSwitchBtn.AutoButtonColor = true
+    langSwitchBtn.Parent = mainCard
+
+    local langCorner = Instance.new("UICorner")
+    langCorner.CornerRadius = UDim.new(1, 0)
+    langCorner.Parent = langSwitchBtn
+
+    local langStroke = Instance.new("UIStroke")
+    langStroke.Color = Color3.fromRGB(90, 130, 180)
+    langStroke.Thickness = 1
+    langStroke.Transparency = 0.45
+    langStroke.Parent = langSwitchBtn
+
+    local expiryBar = Instance.new("Frame")
+    expiryBar.Name = "KeyExpiryBar"
+    expiryBar.Size = UDim2.new(1, -36, 0, 26)
+    expiryBar.Position = UDim2.new(0, 18, 0, 46)
+    expiryBar.BackgroundColor3 = Color3.fromRGB(16, 23, 38)
+    expiryBar.BackgroundTransparency = 0.25
+    expiryBar.BorderSizePixel = 0
+    expiryBar.Parent = mainCard
+
+    local expiryCorner = Instance.new("UICorner")
+    expiryCorner.CornerRadius = UDim.new(0, 8)
+    expiryCorner.Parent = expiryBar
+
+    local expiryStroke = Instance.new("UIStroke")
+    expiryStroke.Color = Color3.fromRGB(65, 105, 155)
+    expiryStroke.Thickness = 1
+    expiryStroke.Transparency = 0.55
+    expiryStroke.Parent = expiryBar
+
+    local expiryLabel = Instance.new("TextLabel")
+    expiryLabel.Size = UDim2.new(1, -16, 1, 0)
+    expiryLabel.Position = UDim2.new(0, 8, 0, 0)
+    expiryLabel.BackgroundTransparency = 1
+    expiryLabel.Text = T("expiry_prefix") .. " " .. T("expiry_none")
+    expiryLabel.TextColor3 = Color3.fromRGB(185, 205, 230)
+    expiryLabel.Font = Enum.Font.GothamMedium
+    expiryLabel.TextSize = 11
+    expiryLabel.TextXAlignment = Enum.TextXAlignment.Left
+    expiryLabel.Parent = expiryBar
+
+    local subLabel = Instance.new("TextLabel")
+    subLabel.Size = UDim2.new(1, -36, 0, 20)
+    subLabel.Position = UDim2.new(0, 18, 0, 76)
+    subLabel.BackgroundTransparency = 1
+    subLabel.Text = isAddDurationMode and T("sub_add_time") or (isReGetKeyPrompt and T("sub_re_getkey") or T("sub_checking"))
+    subLabel.TextColor3 = isReGetKeyPrompt and Color3.fromRGB(255, 150, 120) or Color3.fromRGB(152, 168, 196)
+    subLabel.Font = Enum.Font.Gotham
+    subLabel.TextSize = 12
+    subLabel.TextXAlignment = Enum.TextXAlignment.Left
+    subLabel.Parent = mainCard
+
+    local inputFrame = Instance.new("Frame")
+    inputFrame.Size = UDim2.new(1, -36, 0, 44)
+    inputFrame.Position = UDim2.new(0, 18, 0, 100)
+    inputFrame.BackgroundColor3 = Color3.fromRGB(8, 11, 18)
+    inputFrame.BackgroundTransparency = 0.12
+    inputFrame.BorderSizePixel = 0
+    inputFrame.Parent = mainCard
+
+    local inputCorner = Instance.new("UICorner")
+    inputCorner.CornerRadius = UDim.new(0, 12)
+    inputCorner.Parent = inputFrame
+
+    local inputStroke = Instance.new("UIStroke")
+    inputStroke.Color = Color3.fromRGB(58, 76, 108)
+    inputStroke.Thickness = 1.3
+    inputStroke.Parent = inputFrame
+
+    local keyBox = Instance.new("TextBox")
+    keyBox.Size = UDim2.new(1, -28, 1, 0)
+    keyBox.Position = UDim2.new(0, 14, 0, 0)
+    keyBox.BackgroundTransparency = 1
+    keyBox.Text = ""
+    keyBox.PlaceholderText = T("placeholder")
+    keyBox.PlaceholderColor3 = Color3.fromRGB(102, 116, 142)
+    keyBox.TextColor3 = Color3.fromRGB(246, 251, 255)
+    keyBox.Font = Enum.Font.GothamMedium
+    keyBox.TextSize = 13
+    keyBox.ClearTextOnFocus = false
+    keyBox.TextXAlignment = Enum.TextXAlignment.Left
+    keyBox.Parent = inputFrame
+
+    keyBox.Focused:Connect(function()
+        TweenService:Create(inputStroke, TweenInfo.new(0.18), {
+            Color = Color3.fromRGB(0, 210, 255),
+            Thickness = 1.6
+        }):Play()
+    end)
+
+    keyBox.FocusLost:Connect(function()
+        TweenService:Create(inputStroke, TweenInfo.new(0.18), {
+            Color = Color3.fromRGB(58, 76, 108),
+            Thickness = 1.3
+        }):Play()
+    end)
+
+    local adminHintLabel = Instance.new("TextLabel")
+    adminHintLabel.Name = "AdminFreeKeyHint"
+    adminHintLabel.Size = UDim2.new(1, -36, 0, 18)
+    adminHintLabel.Position = UDim2.new(0, 18, 0, 147)
+    adminHintLabel.BackgroundTransparency = 1
+    adminHintLabel.Text = T("admin_hint")
+    adminHintLabel.TextColor3 = Color3.fromRGB(120, 215, 255)
+    adminHintLabel.Font = Enum.Font.GothamMedium
+    adminHintLabel.TextSize = 11
+    adminHintLabel.TextXAlignment = Enum.TextXAlignment.Left
+    adminHintLabel.Parent = mainCard
+
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.Size = UDim2.new(1, -36, 0, 18)
+    statusLabel.Position = UDim2.new(0, 18, 0, 167)
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Text = isReGetKeyPrompt and T("expired_alert") or ""
+    statusLabel.TextColor3 = Color3.fromRGB(255, 115, 120)
+    statusLabel.Font = Enum.Font.GothamMedium
+    statusLabel.TextSize = 11
+    statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    statusLabel.Parent = mainCard
+
+    local rowY = 212
+    local rowH = 44
+    local gap = 10
+    local totalW = cardW - 36
+    local getKeyW = math.floor((totalW - gap) * 0.42)
+    local verifyW = totalW - gap - getKeyW
 
     local getKeyBtn = Instance.new("TextButton")
-    getKeyBtn.Size = UDim2.new(0.46, 0, 0, 40)
-    getKeyBtn.Position = UDim2.new(0, 16, 1, -56)
-    getKeyBtn.BackgroundColor3 = Color3.fromRGB(36, 54, 92)
+    getKeyBtn.Name = "GetKeyButton"
+    getKeyBtn.Size = UDim2.new(0, getKeyW, 0, rowH)
+    getKeyBtn.Position = UDim2.new(0, 18, 0, rowY)
+    getKeyBtn.BackgroundColor3 = Color3.fromRGB(24, 34, 54)
+    getKeyBtn.BorderSizePixel = 0
     getKeyBtn.Text = T("getkey_btn")
-    getKeyBtn.TextColor3 = Color3.fromRGB(165, 225, 255)
+    getKeyBtn.TextColor3 = Color3.fromRGB(165, 232, 255)
     getKeyBtn.Font = Enum.Font.GothamBold
-    getKeyBtn.TextSize = 12
-    getKeyBtn.ZIndex = 4
-    getKeyBtn.Parent = card
-    Instance.new("UICorner", getKeyBtn).CornerRadius = UDim.new(0, 12)
+    getKeyBtn.TextSize = 13
+    getKeyBtn.AutoButtonColor = false
+    getKeyBtn.Parent = mainCard
+
+    local getKeyCorner = Instance.new("UICorner")
+    getKeyCorner.CornerRadius = UDim.new(0, 12)
+    getKeyCorner.Parent = getKeyBtn
+
+    local getKeyStroke = Instance.new("UIStroke")
+    getKeyStroke.Color = Color3.fromRGB(0, 185, 245)
+    getKeyStroke.Thickness = 1.2
+    getKeyStroke.Transparency = 0.35
+    getKeyStroke.Parent = getKeyBtn
 
     local verifyBtn = Instance.new("TextButton")
-    verifyBtn.Size = UDim2.new(0.46, 0, 0, 40)
-    verifyBtn.Position = UDim2.new(0.54, -16, 1, -56)
+    verifyBtn.Name = "VerifyKeyButton"
+    verifyBtn.Size = UDim2.new(0, verifyW, 0, rowH)
+    verifyBtn.Position = UDim2.new(0, 18 + getKeyW + gap, 0, rowY)
     verifyBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 255)
-    verifyBtn.Text = addMode and T("add_verify_btn") or T("verify_btn")
+    verifyBtn.BorderSizePixel = 0
+    verifyBtn.Text = isAddDurationMode and T("add_verify_btn") or T("verify_btn")
     verifyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     verifyBtn.Font = Enum.Font.GothamBold
-    verifyBtn.TextSize = 12
-    verifyBtn.ZIndex = 4
-    verifyBtn.Parent = card
-    Instance.new("UICorner", verifyBtn).CornerRadius = UDim.new(0, 12)
+    verifyBtn.TextSize = 14
+    verifyBtn.AutoButtonColor = false
+    verifyBtn.Parent = mainCard
 
-    local function refreshExpiryLabel()
-        local now = os.time()
-        if currentRecord and currentRecord.expiresAt and currentRecord.expiresAt > now then
-            expiryLbl.Text = T("expiry_prefix") .. " " .. formatRemainingTime(currentRecord.expiresAt - now)
-            expiryLbl.TextColor3 = Color3.fromRGB(115, 240, 175)
-        elseif wasExpired then
-            expiryLbl.Text = T("expiry_prefix") .. " " .. T("expiry_expired")
-            expiryLbl.TextColor3 = Color3.fromRGB(255, 120, 120)
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 12)
+    btnCorner.Parent = verifyBtn
+
+    local btnGradient = Instance.new("UIGradient")
+    btnGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 205, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 115, 235))
+    })
+    btnGradient.Parent = verifyBtn
+
+    local btnStroke = Instance.new("UIStroke")
+    btnStroke.Color = Color3.fromRGB(130, 230, 255)
+    btnStroke.Thickness = 1
+    btnStroke.Transparency = 0.55
+    btnStroke.Parent = verifyBtn
+
+    local currentActiveRecord = savedRecord or sharedActiveRecord
+    local isSubmitting = false
+
+    local function updateExpiryText()
+        if not expiryLabel or not expiryLabel.Parent then return end
+        if currentActiveRecord and currentActiveRecord.expiresAt then
+            local left = currentActiveRecord.expiresAt - os.time()
+            if left > 0 then
+                expiryLabel.Text = T("expiry_prefix") .. " " .. formatRemainingTime(left)
+                expiryLabel.TextColor3 = Color3.fromRGB(115, 235, 175)
+            else
+                expiryLabel.Text = T("expiry_prefix") .. " " .. T("expiry_expired")
+                expiryLabel.TextColor3 = Color3.fromRGB(255, 115, 120)
+            end
         else
-            expiryLbl.Text = T("expiry_prefix") .. " " .. T("expiry_none")
-            expiryLbl.TextColor3 = Color3.fromRGB(175, 200, 225)
+            expiryLabel.Text = T("expiry_prefix") .. " " .. T("expiry_none")
+            expiryLabel.TextColor3 = Color3.fromRGB(185, 205, 230)
         end
     end
 
-    refreshExpiryLabel()
+    registerLangCallback(function()
+        titleLabel.Text = isAddDurationMode and T("title_add") or T("title")
+        langSwitchBtn.Text = T("lang_btn")
+        adminHintLabel.Text = T("admin_hint")
+        keyBox.PlaceholderText = T("placeholder")
+        getKeyBtn.Text = T("getkey_btn")
+        if not isSubmitting then
+            verifyBtn.Text = isAddDurationMode and T("add_verify_btn") or T("verify_btn")
+        else
+            verifyBtn.Text = T("verifying_btn")
+        end
+        if isAddDurationMode then
+            subLabel.Text = T("sub_add_time")
+        elseif currentActiveRecord and currentActiveRecord.expiresAt and currentActiveRecord.expiresAt > os.time() then
+            subLabel.Text = T("sub_saved")
+        elseif isReGetKeyPrompt then
+            subLabel.Text = T("sub_re_getkey")
+        else
+            subLabel.Text = T("sub_enter")
+        end
+        updateExpiryText()
+    end)
 
-    langBtn.MouseButton1Click:Connect(function()
+    langSwitchBtn.MouseButton1Click:Connect(function()
         local nextLang = (CurrentLang == "vi") and "en" or "vi"
         applyLanguageToAll(nextLang)
-        titleLbl.Text = addMode and T("title_add") or T("title")
-        langBtn.Text = T("lang_btn")
-        subLbl.Text = wasExpired and T("sub_re_getkey") or (addMode and T("sub_add_time") or T("sub_enter"))
-        hintLbl.Text = T("admin_hint")
-        inputBox.PlaceholderText = T("placeholder")
-        getKeyBtn.Text = T("getkey_btn")
-        verifyBtn.Text = addMode and T("add_verify_btn") or T("verify_btn")
-        refreshExpiryLabel()
+        TweenService:Create(langStroke, TweenInfo.new(0.18), {
+            Color = Color3.fromRGB(0, 225, 255),
+            Transparency = 0.08
+        }):Play()
+        task.delay(0.25, function()
+            if langStroke and langStroke.Parent then
+                TweenService:Create(langStroke, TweenInfo.new(0.25), {
+                    Color = Color3.fromRGB(90, 130, 180),
+                    Transparency = 0.45
+                }):Play()
+            end
+        end)
+    end)
+
+    getKeyBtn.MouseButton1Click:Connect(function()
+        local okCopy = copyGetKeyLinkToClipboard()
+        if okCopy then
+            statusLabel.TextColor3 = Color3.fromRGB(95, 225, 255)
+            statusLabel.Text = T("getkey_copied")
+        else
+            statusLabel.TextColor3 = Color3.fromRGB(255, 210, 115)
+            statusLabel.Text = T("getkey_fallback")
+        end
+        TweenService:Create(getKeyStroke, TweenInfo.new(0.15), {
+            Color = Color3.fromRGB(130, 240, 255),
+            Transparency = 0.05
+        }):Play()
+        task.delay(0.25, function()
+            if getKeyStroke and getKeyStroke.Parent then
+                TweenService:Create(getKeyStroke, TweenInfo.new(0.25), {
+                    Color = Color3.fromRGB(0, 185, 245),
+                    Transparency = 0.35
+                }):Play()
+            end
+        end)
     end)
 
     task.spawn(function()
-        while gui and gui.Parent do
-            refreshExpiryLabel()
+        while screenGui and screenGui.Parent do
+            updateExpiryText()
+            if currentActiveRecord and currentActiveRecord.expiresAt and (currentActiveRecord.expiresAt - os.time()) <= 0 then
+                clearSavedKey()
+                currentActiveRecord = nil
+                sharedActiveRecord = nil
+                menuLaunched = false
+                isSubmitting = false
+                verifyBtn.Active = true
+                verifyBtn.Text = T("verify_btn")
+                keyBox.Text = ""
+                subLabel.TextColor3 = Color3.fromRGB(255, 150, 120)
+                subLabel.Text = T("sub_re_getkey")
+                statusLabel.TextColor3 = Color3.fromRGB(255, 115, 120)
+                statusLabel.Text = T("expired_alert")
+                updateExpiryText()
+            end
             task.wait(1)
         end
     end)
 
-    getKeyBtn.MouseButton1Click:Connect(function()
-        local copied = copyGetKeyLinkToClipboard()
-        statusLbl.TextColor3 = Color3.fromRGB(120, 235, 180)
-        statusLbl.Text = copied and T("getkey_copied") or T("getkey_fallback")
+    verifyBtn.MouseEnter:Connect(function()
+        if verifyBtn.Active then
+            TweenService:Create(verifyBtn, TweenInfo.new(0.15), {
+                Size = UDim2.new(0, verifyW + 2, 0, rowH + 1),
+                Position = UDim2.new(0, 18 + getKeyW + gap - 1, 0, rowY - 0.5)
+            }):Play()
+        end
     end)
 
-    local busy = false
-    verifyBtn.MouseButton1Click:Connect(function()
-        if busy then return end
-        busy = true
+    verifyBtn.MouseLeave:Connect(function()
+        if verifyBtn.Active then
+            TweenService:Create(verifyBtn, TweenInfo.new(0.15), {
+                Size = UDim2.new(0, verifyW, 0, rowH),
+                Position = UDim2.new(0, 18 + getKeyW + gap, 0, rowY)
+            }):Play()
+        end
+    end)
+
+    local renderConn
+    local lastTargetMid, lastTargetBack
+    renderConn = RunService.RenderStepped:Connect(function()
+        if not mainCard.Parent then
+            if renderConn then renderConn:Disconnect() end
+            return
+        end
+        local mousePos = UserInputService:GetMouseLocation()
+        local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+        local nx = math.clamp((mousePos.X / math.max(viewport.X, 1)) - 0.5, -0.5, 0.5)
+        local ny = math.clamp((mousePos.Y / math.max(viewport.Y, 1)) - 0.5, -0.5, 0.5)
+
+        local cx = mainCard.Position.X.Offset
+        local cy = mainCard.Position.Y.Offset
+
+        local targetMid = UDim2.new(mainCard.Position.X.Scale, cx + 5 + (nx * 12), mainCard.Position.Y.Scale, cy + 5 + (ny * 12))
+        local targetBack = UDim2.new(mainCard.Position.X.Scale, cx + 10 + (nx * 24), mainCard.Position.Y.Scale, cy + 10 + (ny * 24))
+
+        if targetMid ~= lastTargetMid then
+            lastTargetMid = targetMid
+            TweenService:Create(layerMid, TweenInfo.new(0.12, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                Position = targetMid
+            }):Play()
+        end
+
+        if targetBack ~= lastTargetBack then
+            lastTargetBack = targetBack
+            TweenService:Create(layerBack, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+                Position = targetBack
+            }):Play()
+        end
+
+        mainGradient.Rotation = 35 + (nx * 45)
+    end)
+
+    local function closeKeyModalAndEnter(customStatusText)
+        if isSubmitting then return end
+        isSubmitting = true
+        verifyBtn.Active = false
         verifyBtn.Text = T("verifying_btn")
-        statusLbl.Text = ""
+        updateExpiryText()
 
-        local rawKey = inputBox.Text
-        task.wait(0.2)
+        task.spawn(function()
+            statusLabel.TextColor3 = Color3.fromRGB(0, 235, 155)
+            statusLabel.Text = customStatusText or T("valid_msg")
+            task.wait(0.45)
 
-        if isLimitedAdminCode(rawKey) then
+            if renderConn then renderConn:Disconnect() end
+            if screenGui.Parent then
+                screenGui:Destroy()
+            end
+            if activeKeyGui == screenGui then
+                activeKeyGui = nil
+            end
+            sharedActiveRecord = currentActiveRecord
+            runNicePrimeOnce(currentActiveRecord)
+            if currentActiveRecord then
+                startExpiryWatcher(currentActiveRecord)
+            end
+        end)
+    end
+
+    local function shakeInvalid(msgKey)
+        statusLabel.TextColor3 = Color3.fromRGB(255, 105, 115)
+        statusLabel.Text = T(msgKey)
+        inputStroke.Color = Color3.fromRGB(255, 85, 105)
+
+        local origPos = mainCard.Position
+        for _, offset in ipairs({-8, 8, -6, 6, -3, 3, 0}) do
+            mainCard.Position = UDim2.new(origPos.X.Scale, origPos.X.Offset + offset, origPos.Y.Scale, origPos.Y.Offset)
+            task.wait(0.03)
+        end
+    end
+
+    local function attemptVerify()
+        if isSubmitting then return end
+        local entered = string.gsub(keyBox.Text or "", "%s+", "")
+
+        if isLimitedAdminCode(entered) then
             if hasUsedLimitedCodeOnAccount() then
-                statusLbl.TextColor3 = Color3.fromRGB(255, 125, 125)
-                statusLbl.Text = T("limited_used_acc")
-                verifyBtn.Text = addMode and T("add_verify_btn") or T("verify_btn")
-                busy = false
+                shakeInvalid("limited_used_acc")
                 return
             end
-
             if getLimitedGlobalCount() >= LIMITED_CODE_MAX_USERS then
-                statusLbl.TextColor3 = Color3.fromRGB(255, 125, 125)
-                statusLbl.Text = T("limited_full_msg")
-                verifyBtn.Text = addMode and T("add_verify_btn") or T("verify_btn")
-                busy = false
+                shakeInvalid("limited_full_msg")
                 return
             end
-
             markLimitedCodeUsedOnAccount()
             incrementLimitedGlobalCount()
-            local savedRecord = saveKeyForAccount(rawKey, LIMITED_CODE_DURATION, currentRecord)
-            currentRecord = savedRecord
-            sharedActiveRecord = savedRecord
-            refreshExpiryLabel()
-            startExpiryWatcher(savedRecord)
-
-            statusLbl.TextColor3 = Color3.fromRGB(120, 245, 175)
-            statusLbl.Text = T("limited_success_msg")
-            task.wait(0.35)
-            if gui and gui.Parent then
-                gui:Destroy()
-            end
-            if activeKeyGui == gui then
-                activeKeyGui = nil
-            end
-            runNicePrimeOnce(savedRecord)
-            return
-        end
-
-        local customEntry = getCustomKeyEntry(rawKey)
-        if customEntry then
-            local savedRecord = saveKeyForAccount(rawKey, customEntry.durationSeconds, currentRecord)
-            currentRecord = savedRecord
-            sharedActiveRecord = savedRecord
-            refreshExpiryLabel()
-            startExpiryWatcher(savedRecord)
-
-            statusLbl.TextColor3 = Color3.fromRGB(120, 245, 175)
-            statusLbl.Text = addMode and T("added_msg") or T("valid_msg")
-            task.wait(0.35)
-            if gui and gui.Parent then
-                gui:Destroy()
-            end
-            if activeKeyGui == gui then
-                activeKeyGui = nil
-            end
-            runNicePrimeOnce(savedRecord)
-            return
-        end
-
-        if isValidKey(rawKey) then
-            local isAdminFree = isAdminFreeCode(rawKey)
-            local chosenDuration = isAdminFree and ADMIN_FREE_KEY_DURATION or KEY_DURATION_SECONDS
-            local savedRecord = saveKeyForAccount(rawKey, chosenDuration, currentRecord)
-            currentRecord = savedRecord
-            sharedActiveRecord = savedRecord
-            refreshExpiryLabel()
-            startExpiryWatcher(savedRecord)
-
-            statusLbl.TextColor3 = Color3.fromRGB(120, 245, 175)
-            if isAdminFree then
-                statusLbl.Text = T("admin_free_msg")
-            elseif addMode then
-                statusLbl.Text = T("added_msg")
-            else
-                statusLbl.Text = T("valid_msg")
-            end
-
-            task.wait(0.35)
-            if gui and gui.Parent then
-                gui:Destroy()
-            end
-            if activeKeyGui == gui then
-                activeKeyGui = nil
-            end
-            runNicePrimeOnce(savedRecord)
+            currentActiveRecord = saveKeyForAccount(entered, LIMITED_CODE_DURATION, currentActiveRecord)
+            updateExpiryText()
+            inputStroke.Color = Color3.fromRGB(0, 235, 155)
+            closeKeyModalAndEnter(T("limited_success_msg"))
+        elseif isAdminFreeCode(entered) then
+            currentActiveRecord = saveKeyForAccount(entered, ADMIN_FREE_KEY_DURATION, currentActiveRecord)
+            updateExpiryText()
+            inputStroke.Color = Color3.fromRGB(0, 235, 155)
+            closeKeyModalAndEnter(isAddDurationMode and T("added_msg") or T("admin_free_msg"))
+        elseif isValidKey(entered) then
+            currentActiveRecord = saveKeyForAccount(entered, KEY_DURATION_SECONDS, currentActiveRecord)
+            updateExpiryText()
+            inputStroke.Color = Color3.fromRGB(0, 235, 155)
+            closeKeyModalAndEnter(isAddDurationMode and T("added_msg") or T("valid_msg"))
         else
-            statusLbl.TextColor3 = Color3.fromRGB(255, 115, 115)
-            statusLbl.Text = T("invalid_msg")
-            verifyBtn.Text = addMode and T("add_verify_btn") or T("verify_btn")
-            busy = false
+            shakeInvalid("invalid_msg")
+        end
+    end
+
+    if (not isAddDurationMode) and currentActiveRecord and currentActiveRecord.expiresAt and currentActiveRecord.expiresAt > os.time() then
+        subLabel.Text = T("sub_saved")
+        inputStroke.Color = Color3.fromRGB(0, 235, 155)
+        updateExpiryText()
+        closeKeyModalAndEnter(T("valid_msg"))
+        return
+    end
+
+    if isAddDurationMode then
+        subLabel.Text = T("sub_add_time")
+    else
+        subLabel.Text = isReGetKeyPrompt and T("sub_re_getkey") or T("sub_enter")
+    end
+    updateExpiryText()
+
+    verifyBtn.MouseButton1Click:Connect(attemptVerify)
+    keyBox.FocusLost:Connect(function(enterPressed)
+        if enterPressed then
+            attemptVerify()
         end
     end)
 end
 
-local savedRecord = loadSavedKeyForAccount()
-if savedRecord then
-    sharedActiveRecord = savedRecord
-    startExpiryWatcher(savedRecord)
-    runNicePrimeOnce(savedRecord)
-else
-    create5DKeySystem(nil, false, false)
-end
+local existingRecord = loadSavedKeyForAccount()
+create5DKeySystem(existingRecord, false, false)
