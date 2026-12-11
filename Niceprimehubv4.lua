@@ -1130,27 +1130,29 @@ local function runNicePrimeOnce(activeKeyRecord)
         Instance.new("UICorner", BgTintOverlay).CornerRadius = UDim.new(0, 20)
 
         task.spawn(function()
-            local toggleAssetId = resolveCustomImageAsset(TOGGLE_IMAGE_URL, TOGGLE_FILE_NAME)
-            if toggleAssetId ~= "" and ToggleImgBtn and ToggleImgBtn.Parent then
-                ToggleImgBtn.Image = toggleAssetId
-            end
-
-            local toggleFrameAssetId = resolveCustomImageAsset(TOGGLE_FRAME_URL, TOGGLE_FRAME_FILE_NAME)
-            if toggleFrameAssetId ~= "" and ToggleOuterFrame and ToggleOuterFrame.Parent then
-                ToggleOuterFrame.Image = toggleFrameAssetId
-            end
-
-            local bgAssetId = resolveCustomImageAsset(BG_IMAGE_URL, BG_FILE_NAME)
-            if bgAssetId ~= "" then
-                if LoadBgImg and LoadBgImg.Parent then LoadBgImg.Image = bgAssetId end
-                if MainBgImage and MainBgImage.Parent then
-                    MainBgImage.Image = bgAssetId
-                    MainBgImage.ImageTransparency = 0.22
+            pcall(function()
+                local toggleAssetId = resolveCustomImageAsset(TOGGLE_IMAGE_URL, TOGGLE_FILE_NAME)
+                if toggleAssetId ~= "" and ToggleImgBtn and ToggleImgBtn.Parent then
+                    ToggleImgBtn.Image = toggleAssetId
                 end
-                if BgTintOverlay and BgTintOverlay.Parent then
-                    BgTintOverlay.BackgroundTransparency = 0.44
+
+                local toggleFrameAssetId = resolveCustomImageAsset(TOGGLE_FRAME_URL, TOGGLE_FRAME_FILE_NAME)
+                if toggleFrameAssetId ~= "" and ToggleOuterFrame and ToggleOuterFrame.Parent then
+                    ToggleOuterFrame.Image = toggleFrameAssetId
                 end
-            end
+
+                local bgAssetId = resolveCustomImageAsset(BG_IMAGE_URL, BG_FILE_NAME)
+                if bgAssetId ~= "" then
+                    if LoadBgImg and LoadBgImg.Parent then LoadBgImg.Image = bgAssetId end
+                    if MainBgImage and MainBgImage.Parent then
+                        MainBgImage.Image = bgAssetId
+                        MainBgImage.ImageTransparency = 0.22
+                    end
+                    if BgTintOverlay and BgTintOverlay.Parent then
+                        BgTintOverlay.BackgroundTransparency = 0.44
+                    end
+                end
+            end)
         end)
 
         local MainGradient = Instance.new("UIGradient", MainFrame)
@@ -1168,9 +1170,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                 MainGradient.Rotation = rot
                 if MainOuterGradient and MainOuterGradient.Parent then
                     MainOuterGradient.Rotation = (360 - rot) % 360
-                end
-                if ToggleOuterFrame and ToggleOuterFrame.Parent and ToggleOuterFrame.Visible then
-                    ToggleOuterFrame.Rotation = (rot * 1.4) % 360
                 end
                 task.wait(0.05)
             end
@@ -1192,7 +1191,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         TopLine.BackgroundTransparency = 0.72
         TopLine.BorderSizePixel = 0
         TopLine.ZIndex = 6
-        TopBar.Parent = TopBar
+        TopLine.Parent = TopBar
 
         local TitleLabel = Instance.new("TextLabel")
         TitleLabel.Size = UDim2.new(0, 182, 1, 0)
@@ -1401,7 +1400,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         DDesc.TextSize = 12
         DDesc.TextXAlignment = Enum.TextXAlignment.Left
         DDesc.ZIndex = 32
-        DTitle.Parent = DialogBox
+        DDesc.Parent = DialogBox
 
         local BtnYes = Instance.new("TextButton")
         BtnYes.Size = UDim2.new(0.44, 0, 0, 34)
@@ -4196,6 +4195,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             Notify(L("hub_name"), L("welcome_msg"))
         end)
 
+        local loadStartClock = os.clock()
         task.spawn(function()
             local statusStages = {
                 {pct = 20,  key = "loading_20"},
@@ -4205,7 +4205,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             }
             local stageIdx = 1
             for p = 0, 100 do
-                if loadingFinished or not LoadingFrame or not LoadingFrame.Parent then break end
+                if loadingFinished or (os.clock() - loadStartClock) >= 5.0 or not LoadingFrame or not LoadingFrame.Parent then break end
                 LoadPercent.Text = tostring(p) .. "%"
                 LoadFill.Size = UDim2.new(p / 100, 0, 1, 0)
                 if statusStages[stageIdx] and p >= statusStages[stageIdx].pct then
@@ -4214,11 +4214,16 @@ local function runNicePrimeOnce(activeKeyRecord)
                 end
                 task.wait(0.012)
             end
-            task.wait(0.15)
-            finishLoadingToNotice()
+            if not loadingFinished then
+                LoadPercent.Text = "100%"
+                LoadFill.Size = UDim2.new(1, 0, 1, 0)
+                LoadSub.Text = L("loading_100")
+                task.wait(0.1)
+                finishLoadingToNotice()
+            end
         end)
 
-        task.delay(2.6, finishLoadingToNotice)
+        task.delay(5.0, finishLoadingToNotice)
     end)
 end
 
