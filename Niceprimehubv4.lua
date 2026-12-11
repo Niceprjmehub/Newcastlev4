@@ -7,6 +7,7 @@ local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local Stats = game:GetService("Stats")
 
 local KEY_DURATION_SECONDS = 12 * 60 * 60 -- 12 giờ mặc định
 local ADMIN_FREE_KEY_DURATION = 1 * 60 * 60 -- 1 giờ khi nhập Admincode
@@ -36,6 +37,210 @@ local function AX_ApplyStagedPatches(ctx)
 	end
 end
 
+-- Đăng ký sẵn công cụ 1 thanh 5D (FPS • Ping • Hoạt động • Thời gian server) vào tab Cài Đặt
+table.insert(AX_PendingPatchRegistry, function(ctx)
+	local ScreenGui = ctx.ScreenGui
+	local TabSettings = ctx.Tabs and ctx.Tabs.TabSettings
+	if not ScreenGui or not TabSettings then return end
+
+	local sessionStart = os.clock()
+	local serverStartRef = workspace:GetServerTimeNow()
+	local barVisible = false
+
+	local function fmtDuration(sec)
+		local s = math.max(0, math.floor(tonumber(sec) or 0))
+		local h = math.floor(s / 3600)
+		local m = math.floor((s % 3600) / 60)
+		local r = s % 60
+		if h > 0 then
+			return string.format("%02d:%02d:%02d", h, m, r)
+		end
+		return string.format("%02d:%02d", m, r)
+	end
+
+	local function readPingMs()
+		local ok, val = pcall(function()
+			local net = Stats and Stats:FindFirstChild("Network")
+			local item = net and net:FindFirstChild("ServerStatsItem")
+			local pingItem = item and item:FindFirstChild("Data Ping")
+			return pingItem and pingItem:GetValue() or nil
+		end)
+		if ok and type(val) == "number" then
+			return math.max(1, math.floor(val + 0.5))
+		end
+		local ok2, p = pcall(function()
+			return Players.LocalPlayer and Players.LocalPlayer:GetNetworkPing()
+		end)
+		if ok2 and type(p) == "number" then
+			return math.max(1, math.floor(p * 1000 + 0.5))
+		end
+		return 0
+	end
+
+	local w, h = 468, 40
+	local depthBack = Instance.new("Frame")
+	depthBack.Name = "NicePrime_5DInfo_Back"
+	depthBack.Size = UDim2.new(0, w, 0, h)
+	depthBack.Position = UDim2.new(0.5, -w / 2 + 7, 0, 19)
+	depthBack.BackgroundColor3 = Color3.fromRGB(0, 175, 255)
+	depthBack.BackgroundTransparency = 0.78
+	depthBack.BorderSizePixel = 0
+	depthBack.Visible = false
+	depthBack.ZIndex = 58
+	depthBack.Parent = ScreenGui
+	Instance.new("UICorner", depthBack).CornerRadius = UDim.new(1, 0)
+
+	local depthMid = Instance.new("Frame")
+	depthMid.Name = "NicePrime_5DInfo_Mid"
+	depthMid.Size = UDim2.new(0, w, 0, h)
+	depthMid.Position = UDim2.new(0.5, -w / 2 + 3.5, 0, 15.5)
+	depthMid.BackgroundColor3 = Color3.fromRGB(24, 34, 58)
+	depthMid.BackgroundTransparency = 0.35
+	depthMid.BorderSizePixel = 0
+	depthMid.Visible = false
+	depthMid.ZIndex = 59
+	depthMid.Parent = ScreenGui
+	Instance.new("UICorner", depthMid).CornerRadius = UDim.new(1, 0)
+
+	local bar5D = Instance.new("Frame")
+	bar5D.Name = "NicePrime_5DInfo_Bar"
+	bar5D.Size = UDim2.new(0, w, 0, h)
+	bar5D.Position = UDim2.new(0.5, -w / 2, 0, 12)
+	bar5D.BackgroundColor3 = Color3.fromRGB(14, 18, 30)
+	bar5D.BackgroundTransparency = 0.12
+	bar5D.BorderSizePixel = 0
+	bar5D.Visible = false
+	bar5D.ZIndex = 60
+	bar5D.Parent = ScreenGui
+	Instance.new("UICorner", bar5D).CornerRadius = UDim.new(1, 0)
+
+	local barGrad = Instance.new("UIGradient", bar5D)
+	barGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 48, 78)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(16, 20, 34)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 38, 62))
+	})
+	barGrad.Rotation = 25
+
+	local barStroke = Instance.new("UIStroke", bar5D)
+	barStroke.Color = Color3.fromRGB(0, 215, 255)
+	barStroke.Thickness = 1.5
+	barStroke.Transparency = 0.2
+
+	local infoLabel = Instance.new("TextLabel")
+	infoLabel.Size = UDim2.new(1, -40, 1, 0)
+	infoLabel.Position = UDim2.new(0, 14, 0, 0)
+	infoLabel.BackgroundTransparency = 1
+	infoLabel.Text = "FPS: -- | Ping: --ms | Hoạt động: 00:00 | Server: 00:00"
+	infoLabel.TextColor3 = Color3.fromRGB(238, 248, 255)
+	infoLabel.Font = Enum.Font.GothamBold
+	infoLabel.TextSize = 11
+	infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	infoLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	infoLabel.ZIndex = 62
+	infoLabel.Parent = bar5D
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 22, 0, 22)
+	closeBtn.Position = UDim2.new(1, -28, 0.5, -11)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.BackgroundTransparency = 0.88
+	closeBtn.Text = "✕"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 130, 130)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 11
+	closeBtn.ZIndex = 63
+	closeBtn.Parent = bar5D
+	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
+
+	local function sync5DLayers()
+		local vis = bar5D.Visible
+		depthBack.Visible = vis
+		depthMid.Visible = vis
+		depthMid.Position = UDim2.new(bar5D.Position.X.Scale, bar5D.Position.X.Offset + 3.5, bar5D.Position.Y.Scale, bar5D.Position.Y.Offset + 3.5)
+		depthBack.Position = UDim2.new(bar5D.Position.X.Scale, bar5D.Position.X.Offset + 7, bar5D.Position.Y.Scale, bar5D.Position.Y.Offset + 7)
+	end
+
+	local function set5DBarVisible(state)
+		barVisible = (state == true)
+		bar5D.Visible = barVisible
+		sync5DLayers()
+	end
+
+	closeBtn.MouseButton1Click:Connect(function()
+		set5DBarVisible(false)
+	end)
+
+	do
+		local dragging, dragInput, dragStart, startPos
+		bar5D.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				dragStart = input.Position
+				startPos = bar5D.Position
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false
+					end
+				end)
+			end
+		end)
+		bar5D.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				dragInput = input
+			end
+		end)
+		UserInputService.InputChanged:Connect(function(input)
+			if dragging and input == dragInput then
+				local delta = input.Position - dragStart
+				bar5D.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+				sync5DLayers()
+			end
+		end)
+	end
+
+	task.spawn(function()
+		local frames = 0
+		local lastClock = os.clock()
+		local fpsVal = 60
+
+		RunService.RenderStepped:Connect(function()
+			if not ScreenGui or not ScreenGui.Parent then return end
+			frames += 1
+			local now = os.clock()
+			if now - lastClock >= 0.5 then
+				fpsVal = math.max(1, math.floor(frames / (now - lastClock) + 0.5))
+				frames = 0
+				lastClock = now
+			end
+		end)
+
+		while ScreenGui and ScreenGui.Parent do
+			if barVisible then
+				local pingMs = readPingMs()
+				local activeSec = os.clock() - sessionStart
+				local serverSec = math.max(0, workspace:GetServerTimeNow() - serverStartRef)
+				infoLabel.Text = string.format(
+					"FPS: %d  |  Ping: %dms  |  Hoạt động: %s  |  Server: %s",
+					fpsVal,
+					pingMs,
+					fmtDuration(activeSec),
+					fmtDuration(serverSec)
+				)
+			end
+			task.wait(0.5)
+		end
+	end)
+
+	TabSettings:Section("sec_5d_bar")
+	TabSettings:Button("btn_toggle_5d_bar", nil, function()
+		set5DBarVisible(not barVisible)
+		if ctx.Notify then
+			ctx.Notify("Nice Prime Hub V4", barVisible and "Đã mở thanh 5D (FPS/Ping/Hoạt động/Server)" or "Đã ẩn thanh 5D")
+		end
+	end)
+end)
+
 local function digestToken(raw)
     local s = tostring(raw or "")
     local h1 = 2166136261
@@ -50,20 +255,16 @@ local function digestToken(raw)
 end
 
 local function isAdminFreeCode(input)
-    if type(input) ~= "string" then
-        return false
-    end
-    local cleaned = string.gsub(input, "%s+", "")
-    return cleaned == ADMIN_CODE_SECRET
+    if type(input) ~= "string" then return false end
+    return string.gsub(input, "%s+", "") == ADMIN_CODE_SECRET
 end
 
 local function isLimitedAdminCode(input)
-    if type(input) ~= "string" then
-        return false
-    end
-    local cleaned = string.gsub(input, "%s+", "")
-    return cleaned == LIMITED_ADMIN_CODE
+    if type(input) ~= "string" then return false end
+    return string.gsub(input, "%s+", "") == LIMITED_ADMIN_CODE
 end
+
+local EXPECTED_PREFIX = string.char(78, 105, 99, 101, 112, 114, 105, 109, 101, 104, 117, 98, 95)
 
 local function isValidKey(input)
     if isAdminFreeCode(input) or isLimitedAdminCode(input) then
@@ -77,20 +278,13 @@ local function isValidKey(input)
         return false
     end
 
-    local prefixBytes = {78, 105, 99, 101, 112, 114, 105, 109, 101, 104, 117, 98, 95}
-    local expectedPrefix = string.char(table.unpack(prefixBytes))
-    local actualPrefix = string.sub(cleaned, 1, #expectedPrefix)
-
-    if string.lower(actualPrefix) ~= string.lower(expectedPrefix) then
+    local actualPrefix = string.sub(cleaned, 1, #EXPECTED_PREFIX)
+    if string.lower(actualPrefix) ~= string.lower(EXPECTED_PREFIX) then
         return false
     end
 
-    local suffix = string.sub(cleaned, #expectedPrefix + 1)
-    if #suffix < 1 then
-        return false
-    end
-
-    if string.match(suffix, "^[%w_%-]+$") == nil then
+    local suffix = string.sub(cleaned, #EXPECTED_PREFIX + 1)
+    if #suffix < 1 or string.match(suffix, "^[%w_%-]+$") == nil then
         return false
     end
 
@@ -105,9 +299,7 @@ local function copyGetKeyLinkToClipboard()
         or (type(Clipboard) == "table" and type(Clipboard.set) == "function" and Clipboard.set)
 
     if clipFn then
-        copied = pcall(function()
-            clipFn(GET_KEY_URL)
-        end)
+        copied = pcall(clipFn, GET_KEY_URL)
     end
 
     if not copied then
@@ -122,7 +314,6 @@ local function copyGetKeyLinkToClipboard()
     return copied
 end
 
--- Mặc định 100% Tiếng Việt ("vi")
 local CurrentLang = "vi"
 local LangListeners = {}
 
@@ -169,9 +360,8 @@ local function formatRemainingTime(secondsLeft)
     local s = sec % 60
     if CurrentLang == "vi" then
         return string.format("%02d giờ %02d phút %02d giây", h, m, s)
-    else
-        return string.format("%02dh %02dm %02ds", h, m, s)
     end
+    return string.format("%02dh %02dm %02ds", h, m, s)
 end
 
 local function formatCompactCountdown(secondsLeft)
@@ -204,51 +394,43 @@ end
 
 local LIMITED_GLOBAL_FILE = "np_lim_global_v1.dat"
 
-local function hasUsedLimitedCodeOnAccount()
-    if limitedMemoryUsers[userId] == true then
-        return true
-    end
+local function safeReadFile(path)
     if type(isfile) == "function" and type(readfile) == "function" then
-        local path = getLimitedAccountFileName()
-        local ok, raw = pcall(function()
-            if isfile(path) then
-                return readfile(path)
-            end
-            return nil
+        local ok, content = pcall(function()
+            return isfile(path) and readfile(path) or nil
         end)
-        if ok and tostring(raw or ""):match("USED_1") then
-            limitedMemoryUsers[userId] = true
-            return true
-        end
+        if ok then return content end
+    end
+    return nil
+end
+
+local function safeWriteFile(path, content)
+    if type(writefile) == "function" then
+        pcall(writefile, path, tostring(content))
+    end
+end
+
+local function hasUsedLimitedCodeOnAccount()
+    if limitedMemoryUsers[userId] == true then return true end
+    local raw = safeReadFile(getLimitedAccountFileName())
+    if raw and string.match(tostring(raw), "USED_1") then
+        limitedMemoryUsers[userId] = true
+        return true
     end
     return false
 end
 
 local function markLimitedCodeUsedOnAccount()
     limitedMemoryUsers[userId] = true
-    if type(writefile) == "function" then
-        local path = getLimitedAccountFileName()
-        pcall(function()
-            writefile(path, "USED_1")
-        end)
-    end
+    safeWriteFile(getLimitedAccountFileName(), "USED_1")
 end
 
 local function getLimitedGlobalCount()
     local count = limitedMemoryCount
-    if type(isfile) == "function" and type(readfile) == "function" then
-        local ok, raw = pcall(function()
-            if isfile(LIMITED_GLOBAL_FILE) then
-                return readfile(LIMITED_GLOBAL_FILE)
-            end
-            return nil
-        end)
-        if ok and raw then
-            local num = tonumber(string.match(tostring(raw), "(%d+)"))
-            if num and num > count then
-                count = num
-            end
-        end
+    local raw = safeReadFile(LIMITED_GLOBAL_FILE)
+    if raw then
+        local num = tonumber(string.match(tostring(raw), "(%d+)"))
+        if num and num > count then count = num end
     end
     return count
 end
@@ -256,11 +438,7 @@ end
 local function incrementLimitedGlobalCount()
     local nextCount = getLimitedGlobalCount() + 1
     limitedMemoryCount = math.max(limitedMemoryCount, nextCount)
-    if type(writefile) == "function" then
-        pcall(function()
-            writefile(LIMITED_GLOBAL_FILE, tostring(limitedMemoryCount))
-        end)
-    end
+    safeWriteFile(LIMITED_GLOBAL_FILE, tostring(limitedMemoryCount))
     return limitedMemoryCount
 end
 
@@ -269,9 +447,7 @@ local function clearSavedKey()
     if type(isfile) == "function" and type(delfile) == "function" then
         local path = getStorageFileName()
         pcall(function()
-            if isfile(path) then
-                delfile(path)
-            end
+            if isfile(path) then delfile(path) end
         end)
     end
 end
@@ -291,40 +467,21 @@ local function saveKeyForAccount(keyText, customDuration, currentRecord)
         expiresAt = expireAt
     }
     memoryStore[userId] = record
-
-    if type(writefile) == "function" then
-        local path = getStorageFileName()
-        pcall(function()
-            writefile(path, string.format("%d|%s", expireAt, sig))
-        end)
-    end
+    safeWriteFile(getStorageFileName(), string.format("%d|%s", expireAt, sig))
     return record
 end
 
 local function loadSavedKeyForAccount()
     local now = os.time()
-
-    if type(isfile) == "function" and type(readfile) == "function" then
-        local path = getStorageFileName()
-        local ok, raw = pcall(function()
-            if isfile(path) then
-                return readfile(path)
-            end
-            return nil
-        end)
-        if ok and type(raw) == "string" and raw ~= "" then
-            local expStr, savedSig = string.match(raw, "^(%d+)|([0-9a-fA-F]+)$")
-            local expNum = tonumber(expStr)
-            if expNum and savedSig and #savedSig == 16 then
-                if now < expNum then
-                    return {
-                        sig = savedSig,
-                        userId = userId,
-                        expiresAt = expNum
-                    }
-                else
-                    clearSavedKey()
-                end
+    local raw = safeReadFile(getStorageFileName())
+    if type(raw) == "string" and raw ~= "" then
+        local expStr, savedSig = string.match(raw, "^(%d+)|([0-9a-fA-F]+)$")
+        local expNum = tonumber(expStr)
+        if expNum and savedSig and #savedSig == 16 then
+            if now < expNum then
+                return { sig = savedSig, userId = userId, expiresAt = expNum }
+            else
+                clearSavedKey()
             end
         end
     end
@@ -350,8 +507,7 @@ local function startExpiryWatcher(record)
     local myToken = activeExpiryWatcherToken
     task.spawn(function()
         while record and record.expiresAt and myToken == activeExpiryWatcherToken do
-            local remaining = record.expiresAt - os.time()
-            if remaining <= 0 then
+            if (record.expiresAt - os.time()) <= 0 then
                 clearSavedKey()
                 sharedActiveRecord = nil
                 menuLaunched = false
@@ -367,12 +523,9 @@ local function startExpiryWatcher(record)
     end)
 end
 
--- Chạy bản Nice Prime hub|bloxfruit V4 đã đồng bộ 100% VN / EN
 local function runNicePrimeOnce(activeKeyRecord)
     sharedActiveRecord = activeKeyRecord or sharedActiveRecord
-    if menuLaunched then
-        return
-    end
+    if menuLaunched then return end
     menuLaunched = true
 
     task.spawn(function()
@@ -398,32 +551,20 @@ local function runNicePrimeOnce(activeKeyRecord)
         local TOGGLE_FILE_NAME = "NicePrimeHub_Toggle_Fontaine3.jpg"
         local TOGGLE_FRAME_URL = "https://raw.githubusercontent.com/NicePrime085/new/refs/heads/main/images%20(21).jpeg"
         local TOGGLE_FRAME_FILE_NAME = "NicePrimeHub_ToggleFrame_21.jpeg"
-        local RAID_LOCK_MSG_VI = "Lỗi hiện tại đang bị lỗi nên quản trị viên phải tạm thời khóa lại tính năng này, thông cảm sẽ có bản sửa lỗi sớm nhất!"
-        local RAID_LOCK_MSG_EN = "This feature is currently bugged, so the admin has temporarily locked it. Sorry for the inconvenience, a fix will come soon!"
         local BG_IMAGE_URL = "https://raw.githubusercontent.com/NicePrime085/thelimebro78/refs/heads/main/images%20(20).jpeg"
         local BG_FILE_NAME = "NicePrimeHub_BG_20.jpeg"
 
         local function resolveCustomImageAsset(url, fileName)
             local ok, assetId = pcall(function()
                 local getAsset = getcustomasset or getsynasset
-                if not getAsset or not writefile or not isfile then
-                    return ""
-                end
+                if not getAsset or not writefile or not isfile then return "" end
                 if not isfile(fileName) then
                     local rawData = game:HttpGet(url)
-                    if rawData and #rawData > 0 then
-                        writefile(fileName, rawData)
-                    end
+                    if rawData and #rawData > 0 then writefile(fileName, rawData) end
                 end
-                if isfile(fileName) then
-                    return getAsset(fileName)
-                end
-                return ""
+                return isfile(fileName) and getAsset(fileName) or ""
             end)
-            if ok and type(assetId) == "string" and assetId ~= "" then
-                return assetId
-            end
-            return ""
+            return (ok and type(assetId) == "string") and assetId or ""
         end
 
         local LangTranslations = {
@@ -433,19 +574,16 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["loading_50"] = { vi = "Đang nạp hệ thống Cày cấp & Danh sách...", en = "Loading Farm system & Dropdowns..." },
             ["loading_80"] = { vi = "Đang hiệu chuẩn điều hướng Sự kiện Biển & Tộc V4...", en = "Calibrating Sea Events & Race V4..." },
             ["loading_100"] = { vi = "Tải hoàn tất 100%!", en = "Loaded 100% complete!" },
-
             ["post_header"] = { vi = "Nhà phát triển - Quản trị viên", en = "Developer - Script Admin" },
             ["post_admin"] = { vi = "Quản trị viên Nice Prime", en = "Admin Nice Prime" },
             ["post_tiktok"] = { vi = "TikTok: Niceprime.gg", en = "TikTok: Niceprime.gg" },
             ["understood"] = { vi = "Đã hiểu", en = "Understood" },
-
             ["key_countdown"] = { vi = "⏳ %s", en = "⏳ %s" },
             ["search_ph"] = { vi = "🔍 Tìm chức năng...", en = "🔍 Search features..." },
             ["confirm_title"] = { vi = "Xác nhận", en = "Confirm" },
             ["confirm_desc"] = { vi = "Bạn có chắc muốn chạy hành động này?", en = "Are you sure you want to run this action?" },
             ["confirm_yes"] = { vi = "Xác nhận", en = "Confirm" },
             ["confirm_no"] = { vi = "Hủy", en = "Cancel" },
-
             ["hub_name"] = { vi = "Nice Prime Hub V4", en = "Nice Prime Hub V4" },
             ["top_title_base"] = { vi = "Nice Prime Hub | Blox Fruit", en = "Nice Prime Hub | Blox Fruit" },
             ["top_version_tag"] = { vi = "V4", en = "V4" },
@@ -454,7 +592,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["state_off"] = { vi = "TẮT", en = "OFF" },
             ["activated_prefix"] = { vi = "Đã kích hoạt: ", en = "Activated: " },
             ["ran_prefix"] = { vi = "Đã chạy: ", en = "Executed: " },
-
             ["tab_autofarm"] = { vi = "Tự Động Cày", en = "Auto Farm" },
             ["tab_pvp"] = { vi = "Chiến Đấu PvP", en = "PvP Combat" },
             ["tab_sea"] = { vi = "Sự Kiện Biển", en = "Sea Events" },
@@ -466,19 +603,16 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["tab_tp"] = { vi = "Dịch Chuyển", en = "Teleport" },
             ["tab_vis"] = { vi = "Hiển Thị & FPS", en = "Visuals & FPS" },
             ["tab_settings"] = { vi = "Cài Đặt", en = "Settings" },
-
             ["elite_status_yes"] = { vi = "Thợ Săn Tinh Anh: ✅ Có mục tiêu", en = "Elite Hunter: ✅ Available" },
             ["elite_status_no"] = { vi = "Thợ Săn Tinh Anh: ❌ Chưa có", en = "Elite Hunter: ❌ Unavailable" },
             ["profile_sub"] = { vi = "Chế độ: %s | Cấp %s", en = "Mode: %s | Lv.%s" },
             ["fps_pill"] = { vi = "Khung hình: %s", en = "FPS: %s" },
-
             ["sec_select_farm"] = { vi = "Chọn Chế Độ & Cày Cấp", en = "Select Mode & Farm" },
             ["dd_farm"] = { vi = "Chế độ cày", en = "Farm Mode" },
             ["mode_katakuri"] = { vi = "Katakuri", en = "Katakuri" },
             ["mode_bone"] = { vi = "Cày Xương", en = "Bones" },
             ["mode_level"] = { vi = "Cày Cấp", en = "Level" },
             ["mode_elite"] = { vi = "Thợ Săn Tinh Anh", en = "Elite Hunter" },
-
             ["tog_autofarm"] = { vi = "Tự Động Cày (Auto Farm)", en = "Auto Farm" },
             ["tog_autoquest"] = { vi = "Tự Động Nhận & Trả Nhiệm Vụ", en = "Auto Accept & Turn In Quest" },
             ["tog_autoboss"] = { vi = "Tự Động Đánh Trùm (Boss)", en = "Auto Farm Boss" },
@@ -489,21 +623,18 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["tog_fast_atk"] = { vi = "Đánh Nhanh Liên Tục", en = "Fast Attack" },
             ["tog_bring_mob"] = { vi = "Gom Quái (Từ 4 Con Trở Lên)", en = "Bring Mob (Group 4+)" },
             ["sld_farm_dist"] = { vi = "Khoảng cách đứng đánh", en = "Farm Distance" },
-
             ["sec_pvp_esp"] = { vi = "Định Vị Người Chơi (Đường Kẻ + Khung + Máu)", en = "Player ESP (Line + Box + HP + Dist)" },
             ["tog_pvp_esp"] = { vi = "Bật Định Vị Người Chơi", en = "Enable Player ESP" },
             ["sec_pvp_aim"] = { vi = "Khóa Mục Tiêu & Vòng Chiêu Thức", en = "Aimlock & Skill Circle" },
             ["tog_aimlock"] = { vi = "Khóa Mục Tiêu (Vòng Sáng Quanh Địch)", en = "Aimlock (Ring Around Target)" },
             ["tog_pov"] = { vi = "Vòng Tròn Dính Chiêu (POV)", en = "Skill Lock Circle (POV)" },
             ["sld_pov_rad"] = { vi = "Bán Kính Vòng Tròn", en = "Circle Radius" },
-
             ["sec_sea"] = { vi = "Săn Sự Kiện Biển & Thuyền (Bến Tiki)", en = "Sea Events & Boat Hunt (Tiki Outpost)" },
             ["dd_boat"] = { vi = "Loại Thuyền", en = "Boat Type" },
             ["tog_sea"] = { vi = "Tự Động Săn Sự Kiện Biển", en = "Auto Hunt Sea Events" },
             ["sld_boat_spd"] = { vi = "Tốc Độ Lái Thuyền", en = "Boat Sail Speed" },
             ["btn_tiki_dock"] = { vi = "Bay Tới Bến Cảng Tiki", en = "Fly to Tiki Outpost Dock" },
             ["btn_buy_boat"] = { vi = "Mua Thuyền Ngay Tại Bến", en = "Buy Boat at Dock Now" },
-
             ["sec_racev4_auto"] = { vi = "Tự Động Thức Tỉnh & Thử Thách Tộc V4", en = "Auto Race V4 Awakening & Trials" },
             ["tog_v4_mirage"] = { vi = "Tự Động Bay Tới Đảo Bí Ẩn (Mirage)", en = "Auto Fly to Mirage Island" },
             ["tog_v4_moon"] = { vi = "Tự Động Nhìn Trăng & Kích Hoạt Tộc V4", en = "Auto Look at Moon & Awaken V4" },
@@ -513,7 +644,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["btn_v4_temple"] = { vi = "Dịch Chuyển Tới Đền Thời Gian (Temple of Time)", en = "Teleport to Temple of Time" },
             ["btn_v4_mirage"] = { vi = "Bay Tới Đảo Bí Ẩn (Mirage Island)", en = "Fly to Mirage Island" },
             ["btn_v4_awaken"] = { vi = "Kích Hoạt Biến Hình Tộc (Awaken Race)", en = "Trigger Race Awakening" },
-
             ["sec_hop"] = { vi = "Tự Động Chuyển Máy Chủ (Server Hop)", en = "Automatic Server Hop" },
             ["tog_hop_low"] = { vi = "Tự Động Tìm Server Ít Người (1-2 Người)", en = "Auto Hop Low Player Server (1-2 Players)" },
             ["tog_hop_katakuri"] = { vi = "Tự Động Tìm Server Có Katakuri", en = "Auto Hop Server with Katakuri" },
@@ -522,7 +652,12 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["hop_scanning"] = { vi = "Đang quét máy chủ phù hợp...", en = "Scanning matching servers..." },
             ["hop_found_boss"] = { vi = "Đã tìm thấy %s trong máy chủ hiện tại!", en = "Found %s in current server!" },
             ["hop_no_match"] = { vi = "Chưa thấy máy chủ khớp điều kiện, đang thử lại...", en = "No matching server found yet, retrying..." },
-
+            ["sec_raid_main"] = { vi = "Tự Động Đột Kích & Bay Đúng Đảo Raid", en = "Auto Raid & Accurate Raid Island Flight" },
+            ["tog_auto_raid"] = { vi = "Tự Động Đột Kích (Bay Đúng Đảo + Đánh Quái)", en = "Auto Raid (Exact Island + Kill Mobs)" },
+            ["btn_tp_exact_raid"] = { vi = "Bay Đúng Tới Đảo Raid Hiện Tại", en = "Fly to Current Raid Island" },
+            ["btn_raid_next_isl"] = { vi = "Chuyển Sang Đảo Raid Tiếp Theo", en = "Move to Next Raid Island" },
+            ["raid_found_isl"] = { vi = "Đã khóa chuẩn tọa độ đảo Raid: %s", en = "Locked exact Raid island: %s" },
+            ["raid_fallback_isl"] = { vi = "Không thấy đảo Raid động, bay tới tọa độ Raid dự phòng.", en = "No dynamic Raid island found, using fallback Raid spot." },
             ["sec_combat"] = { vi = "Chiến Đấu & Haki", en = "Combat & Haki" },
             ["tog_haki"] = { vi = "Tự Động Bật Haki Vũ Trang", en = "Auto Buso Haki" },
             ["tog_ken"] = { vi = "Tự Động Bật Haki Quan Sát", en = "Auto Observation Haki" },
@@ -530,7 +665,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["sld_aura_rng"] = { vi = "Tầm Quét Vùng Sát Thương", en = "Kill Aura Range" },
             ["sld_ws"] = { vi = "Tốc Độ Chạy", en = "Walk Speed" },
             ["sld_jp"] = { vi = "Độ Cao Nhảy", en = "Jump Power" },
-
             ["sec_fruit"] = { vi = "Trái Ác Quỷ", en = "Blox Fruits" },
             ["btn_rand_fruit"] = { vi = "Quay Ngẫu Nhiên Trái Ác Quỷ", en = "Random Blox Fruit (Gacha)" },
             ["conf_rand_fruit"] = { vi = "Mua ngẫu nhiên một trái ác quỷ?", en = "Buy a random Blox Fruit?" },
@@ -541,7 +675,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["tog_st_sword"] = { vi = "Tự Động Cộng Kiếm (Sword)", en = "Auto Stats Sword" },
             ["tog_st_gun"] = { vi = "Tự Động Cộng Súng (Gun)", en = "Auto Stats Gun" },
             ["tog_st_fruit"] = { vi = "Tự Động Cộng Trái Ác Quỷ", en = "Auto Stats Blox Fruit" },
-
             ["sec_world_tp"] = { vi = "Chuyển Vùng Biển (Sea)", en = "Sea Travel (World)" },
             ["btn_sea1"] = { vi = "Dịch Chuyển Sang Sea 1", en = "Travel to First Sea (Sea 1)" },
             ["conf_sea1"] = { vi = "Chuyển sang Sea 1?", en = "Travel to First Sea?" },
@@ -555,7 +688,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["btn_respawn"] = { vi = "Về Điểm Hồi Sinh", en = "Return to Spawn / Respawn" },
             ["btn_rejoin"] = { vi = "Vào Lại Máy Chủ Mới", en = "Join Another Server" },
             ["conf_rejoin"] = { vi = "Tìm máy chủ khác?", en = "Find another server?" },
-
             ["sec_esp"] = { vi = "Định Vị Vật Thể (ESP)", en = "Object Visuals (ESP)" },
             ["tog_esp_plr"] = { vi = "Định Vị Người Chơi", en = "Player ESP" },
             ["tog_esp_fruit"] = { vi = "Định Vị Trái Ác Quỷ Rơi", en = "Dropped Fruit ESP" },
@@ -564,14 +696,13 @@ local function runNicePrimeOnce(activeKeyRecord)
             ["sld_glass"] = { vi = "Độ Mờ Nền Kính (%)", en = "Glass Opacity (%)" },
             ["btn_fps"] = { vi = "Tối Ưu Khung Hình (Tăng FPS)", en = "Boost FPS (Optimize Graphics)" },
             ["conf_fps"] = { vi = "Giảm hiệu ứng đồ họa để tăng khung hình?", en = "Reduce visual effects to boost FPS?" },
-
             ["sec_key_mgr"] = { vi = "Quản Lý & Cộng Dồn Thời Gian Key", en = "Key Duration & Stacking" },
             ["btn_add_key_time"] = { vi = "Thêm Giờ Key (+ Cộng Dồn)", en = "Add Key Time (+ Stack)" },
+            ["sec_5d_bar"] = { vi = "Thanh Hiển Thị 5D (FPS • Ping • Server)", en = "5D Telemetry Bar (FPS • Ping • Server)" },
+            ["btn_toggle_5d_bar"] = { vi = "Bật / Tắt Thanh 5D (FPS, Ping, Hoạt Động, Server)", en = "Toggle 5D Bar (FPS, Ping, Uptime, Server)" },
             ["sec_menu_cfg"] = { vi = "Cài Đặt Menu & Tiện Ích", en = "Menu & Utility Settings" },
             ["tog_anti_afk"] = { vi = "Tự Động Chống Treo Máy (Anti-AFK)", en = "Auto Anti-AFK" },
             ["btn_reset_toggle_pos"] = { vi = "Đặt Lại Vị Trí Nút Bật/Tắt", en = "Reset Toggle Button Position" },
-
-            ["raid_lock_notice"] = { vi = RAID_LOCK_MSG_VI, en = RAID_LOCK_MSG_EN },
         }
 
         local V3_Lang = CurrentLang
@@ -674,7 +805,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                     local fade = V3_TweenService:Create(Toast, TweenInfo.new(0.25), {BackgroundTransparency = 1})
                     fade:Play()
                     fade.Completed:Wait()
-                    Toast:Destroy()
+                    if Toast.Parent then Toast:Destroy() end
                 end
             end)
         end
@@ -856,7 +987,6 @@ local function runNicePrimeOnce(activeKeyRecord)
             UnderstoodBtn.Text = L("understood")
         end)
 
-        -- Nút tắt/mở menu + Khung ảnh bao quanh nút
         local TOGGLE_DEFAULT_POS = UDim2.new(0, 22, 0.5, -28)
         local ToggleImgBtn = Instance.new("ImageButton")
         ToggleImgBtn.Name = "ToggleScriptImageButton"
@@ -910,7 +1040,6 @@ local function runNicePrimeOnce(activeKeyRecord)
         ToggleImgBtn:GetPropertyChangedSignal("Position"):Connect(syncToggleFramePosition)
         ToggleImgBtn:GetPropertyChangedSignal("Visible"):Connect(syncToggleFramePosition)
 
-        -- Khung bao quanh bên ngoài MainFrame + Menu chính
         local MainOuterFrame = Instance.new("Frame")
         MainOuterFrame.Name = "MainMenuOuterFrame"
         MainOuterFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1013,9 +1142,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
             local bgAssetId = resolveCustomImageAsset(BG_IMAGE_URL, BG_FILE_NAME)
             if bgAssetId ~= "" then
-                if LoadBgImg and LoadBgImg.Parent then
-                    LoadBgImg.Image = bgAssetId
-                end
+                if LoadBgImg and LoadBgImg.Parent then LoadBgImg.Image = bgAssetId end
                 if MainBgImage and MainBgImage.Parent then
                     MainBgImage.Image = bgAssetId
                     MainBgImage.ImageTransparency = 0.22
@@ -1036,7 +1163,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         task.spawn(function()
             local rot = 35
-            while ScreenGui.Parent do
+            while ScreenGui and ScreenGui.Parent do
                 rot = (rot + 0.35) % 360
                 MainGradient.Rotation = rot
                 if MainOuterGradient and MainOuterGradient.Parent then
@@ -1065,7 +1192,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         TopLine.BackgroundTransparency = 0.72
         TopLine.BorderSizePixel = 0
         TopLine.ZIndex = 6
-        TopLine.Parent = TopBar
+        TopBar.Parent = TopBar
 
         local TitleLabel = Instance.new("TextLabel")
         TitleLabel.Size = UDim2.new(0, 182, 1, 0)
@@ -1274,7 +1401,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         DDesc.TextSize = 12
         DDesc.TextXAlignment = Enum.TextXAlignment.Left
         DDesc.ZIndex = 32
-        DDesc.Parent = DialogBox
+        DTitle.Parent = DialogBox
 
         local BtnYes = Instance.new("TextButton")
         BtnYes.Size = UDim2.new(0.44, 0, 0, 34)
@@ -1310,11 +1437,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             DDesc.Text = L("confirm_desc")
             BtnYes.Text = L("confirm_yes")
             BtnNo.Text = L("confirm_no")
-            if V3_Lang == "vi" then
-                LangToggleBtn.Text = "🇻🇳 Tiếng Việt"
-            else
-                LangToggleBtn.Text = "🇺🇸 English"
-            end
+            LangToggleBtn.Text = (V3_Lang == "vi") and "🇻🇳 Tiếng Việt" or "🇺🇸 English"
         end)
 
         local pendingDialogFn = nil
@@ -1355,7 +1478,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 })
                 shrink:Play()
                 shrink.Completed:Connect(function()
-                    if not menuOpen then MainFrame.Visible = false end
+                    if not menuOpen and MainFrame.Parent then MainFrame.Visible = false end
                 end)
                 V3_TweenService:Create(ToggleImgBtn, TweenInfo.new(0.22, Enum.EasingStyle.Quad), {
                     Rotation = 0,
@@ -1367,7 +1490,6 @@ local function runNicePrimeOnce(activeKeyRecord)
         ToggleImgBtn.MouseButton1Click:Connect(function()
             SetMenuState(not menuOpen)
         end)
-
         HideBtn.MouseButton1Click:Connect(function()
             SetMenuState(false)
         end)
@@ -1420,45 +1542,11 @@ local function runNicePrimeOnce(activeKeyRecord)
             return Card
         end
 
-        local function ApplyTempNoticeBanner(page, noticeKey)
-            local banner = Instance.new("Frame")
-            banner.Name = "TempLockBanner"
-            banner.Size = UDim2.new(1, -8, 0, 84)
-            banner.BackgroundColor3 = Color3.fromRGB(36, 22, 24)
-            banner.BackgroundTransparency = 0.2
-            banner.LayoutOrder = 1
-            banner.ZIndex = 10
-            banner.Parent = page
-            Instance.new("UICorner", banner).CornerRadius = UDim.new(0, 12)
-
-            local bStroke = Instance.new("UIStroke", banner)
-            bStroke.Color = Theme.Accent
-            bStroke.Thickness = 1.2
-            bStroke.Transparency = 0.35
-
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, -24, 1, -12)
-            lbl.Position = UDim2.new(0, 12, 0, 6)
-            lbl.BackgroundTransparency = 1
-            lbl.Text = L(noticeKey)
-            lbl.TextColor3 = Theme.AccentSoft
-            lbl.Font = Enum.Font.GothamBold
-            lbl.TextSize = 12
-            lbl.TextWrapped = true
-            lbl.ZIndex = 11
-            lbl.Parent = banner
-
-            RegisterLang(function()
-                lbl.Text = L(noticeKey)
-            end)
-        end
-
-        local function CreateTab(nameKey, icon, tempNoticeKey, badgeTag)
+        local function CreateTab(nameKey, icon, badgeTag)
             local tabIdx = #Tabs + 1
             local isInitial = (tabIdx == 1)
             local childOrderCounter = 10
-
-            local suffixIcon = badgeTag or (tempNoticeKey and "  🔒" or "")
+            local suffixIcon = badgeTag or ""
 
             local Btn = Instance.new("TextButton")
             Btn.Size = UDim2.new(1, 0, 0, 32)
@@ -1502,11 +1590,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 return childOrderCounter
             end
 
-            table.insert(Tabs, {Btn = Btn, Page = Page, NameKey = nameKey, Icon = icon, TempNoticeKey = tempNoticeKey})
-
-            if tempNoticeKey then
-                ApplyTempNoticeBanner(Page, tempNoticeKey)
-            end
+            table.insert(Tabs, {Btn = Btn, Page = Page, NameKey = nameKey, Icon = icon})
 
             Btn.MouseButton1Click:Connect(function()
                 activeTabIndex = tabIdx
@@ -1519,18 +1603,12 @@ local function runNicePrimeOnce(activeKeyRecord)
                     t.Btn.Font = sel and Enum.Font.GothamBold or Enum.Font.Gotham
                 end
                 SectionTitle.Text = L(nameKey)
-
-                if tempNoticeKey then
-                    Notify(L(nameKey), L(tempNoticeKey))
-                end
             end)
 
             RegisterLang(function()
                 local sel = (activeTabIndex == tabIdx)
                 Btn.Text = "  " .. icon .. "  " .. L(nameKey) .. suffixIcon
-                if sel then
-                    SectionTitle.Text = L(nameKey)
-                end
+                if sel then SectionTitle.Text = L(nameKey) end
             end)
 
             local API = {}
@@ -1562,6 +1640,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 avStroke.Transparency = 0.2
 
                 task.spawn(function()
+                    if not V3_LocalPlayer then return end
                     local ok, thumb = pcall(function()
                         return V3_Players:GetUserThumbnailAsync(
                             V3_LocalPlayer.UserId,
@@ -1578,7 +1657,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 NameLbl.Size = UDim2.new(1, -175, 0, 22)
                 NameLbl.Position = UDim2.new(0, 68, 0, 10)
                 NameLbl.BackgroundTransparency = 1
-                NameLbl.Text = V3_LocalPlayer.DisplayName .. " (@" .. V3_LocalPlayer.Name .. ")"
+                NameLbl.Text = V3_LocalPlayer and (V3_LocalPlayer.DisplayName .. " (@" .. V3_LocalPlayer.Name .. ")") or "Player"
                 NameLbl.TextColor3 = Theme.TextPrimary
                 NameLbl.Font = Enum.Font.GothamBold
                 NameLbl.TextSize = 12
@@ -1630,21 +1709,15 @@ local function runNicePrimeOnce(activeKeyRecord)
 
                 return {
                     SetSubInfo = function(txt)
-                        SubInfoLbl.Text = txt
+                        if SubInfoLbl.Parent then SubInfoLbl.Text = txt end
                     end,
                     SetFPS = function(fps)
                         lastFps = fps
+                        if not FpsLbl.Parent then return end
                         FpsLbl.Text = L("fps_pill", tostring(fps))
-                        if fps >= 50 then
-                            FpsLbl.TextColor3 = Theme.Success
-                            fpsStroke.Color = Theme.Success
-                        elseif fps >= 30 then
-                            FpsLbl.TextColor3 = Theme.AccentSoft
-                            fpsStroke.Color = Theme.AccentSoft
-                        else
-                            FpsLbl.TextColor3 = Theme.Danger
-                            fpsStroke.Color = Theme.Danger
-                        end
+                        local col = (fps >= 50 and Theme.Success) or (fps >= 30 and Theme.AccentSoft) or Theme.Danger
+                        FpsLbl.TextColor3 = col
+                        fpsStroke.Color = col
                     end
                 }
             end
@@ -1673,13 +1746,12 @@ local function runNicePrimeOnce(activeKeyRecord)
                 StatusLbl.Parent = Card
 
                 local currentHasElite = false
-
                 local function refreshVisual()
+                    if not StatusLbl.Parent then return end
                     StatusLbl.Text = currentHasElite and L("elite_status_yes") or L("elite_status_no")
-                    StatusLbl.TextColor3 = currentHasElite and Theme.Success or Theme.Danger
-                    if stroke then
-                        stroke.Color = currentHasElite and Theme.Success or Theme.Danger
-                    end
+                    local col = currentHasElite and Theme.Success or Theme.Danger
+                    StatusLbl.TextColor3 = col
+                    if stroke then stroke.Color = col end
                 end
 
                 RegisterLang(refreshVisual)
@@ -1837,10 +1909,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 end
 
                 refreshOptionVisuals()
-
-                HeaderBtn.MouseButton1Click:Connect(function()
-                    setExpanded(not expanded)
-                end)
+                HeaderBtn.MouseButton1Click:Connect(function() setExpanded(not expanded) end)
 
                 RegisterLang(function()
                     TitleLbl.Text = L(titleKey)
@@ -1974,7 +2043,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
                 local draggingSlider = false
                 local function setPct(input)
-                    local p = math.clamp((input.Position.X - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X, 0, 1)
+                    local p = math.clamp((input.Position.X - Bar.AbsolutePosition.X) / math.max(Bar.AbsoluteSize.X, 1), 0, 1)
                     val = math.floor(minV + (maxV - minV) * p)
                     num.Text = tostring(val)
                     Fill.Size = UDim2.new(p, 0, 1, 0)
@@ -2063,13 +2132,10 @@ local function runNicePrimeOnce(activeKeyRecord)
         SearchInput:GetPropertyChangedSignal("Text"):Connect(function()
             local q = SearchInput.Text:lower()
             for _, item in ipairs(SearchItems) do
-                local matched = (q == "" or item.Text:find(q, 1, true) ~= nil)
-                item.Frame.Visible = matched
+                item.Frame.Visible = (q == "" or item.Text:find(q, 1, true) ~= nil)
             end
             for _, t in ipairs(Tabs) do
-                if t.Page.Visible then
-                    t.Page.CanvasPosition = Vector2.new(0, 0)
-                end
+                if t.Page.Visible then t.Page.CanvasPosition = Vector2.new(0, 0) end
             end
         end)
 
@@ -2105,7 +2171,15 @@ local function runNicePrimeOnce(activeKeyRecord)
         local TIKI_DOCK_POS = Vector3.new(-16218, 18, 445)
         local SEA_HUNT_DISTANCE = 4800
 
-        local RAID_ISLAND_POS = Vector3.new(-6438, 250, -4500)
+        local RAID_ISLAND_FALLBACKS = {
+            { Name = "Raid Island 1 (Default)", Pos = Vector3.new(-6438, 250, -4500) },
+            { Name = "Raid Island 2", Pos = Vector3.new(-5600, 250, -6100) },
+            { Name = "Raid Island 3", Pos = Vector3.new(-4900, 250, -7600) },
+            { Name = "Raid Island 4", Pos = Vector3.new(-4200, 250, -9100) },
+            { Name = "Raid Island 5", Pos = Vector3.new(-3500, 250, -10600) },
+        }
+        local RAID_ISLAND_POS = RAID_ISLAND_FALLBACKS[1].Pos
+
         local BONE_FARM_POS = Vector3.new(-9506, 142, 6060)
         local KATAKURI_FARM_POS = Vector3.new(-2151, 149, -12404)
         local TEMPLE_OF_TIME_POS = Vector3.new(28286, 14897, 102)
@@ -2133,6 +2207,8 @@ local function runNicePrimeOnce(activeKeyRecord)
             KillAura = false,
             AutoChest = false,
             AutoSeaEvent = false,
+            AutoRaid = false,
+            RaidIslandIndex = 1,
             SelectedBoat = "Guardian",
             BoatSpeed = 280,
             V4_AutoMirage = false,
@@ -2207,7 +2283,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function getChar()
-            local char = V3_LocalPlayer.Character
+            local char = V3_LocalPlayer and V3_LocalPlayer.Character
             if not char then return nil end
             local hrp = char:FindFirstChild("HumanoidRootPart")
             local hum = char:FindFirstChildOfClass("Humanoid")
@@ -2221,15 +2297,91 @@ local function runNicePrimeOnce(activeKeyRecord)
             return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
         end
 
+        local function findActualRaidIslandTarget(fromPos)
+            local enemiesFolder = V3_Workspace:FindFirstChild("Enemies")
+            if enemiesFolder then
+                local raidMobClusters = {}
+                for _, m in ipairs(enemiesFolder:GetChildren()) do
+                    if m:IsA("Model") then
+                        local hum = m:FindFirstChildOfClass("Humanoid")
+                        local hrp = m:FindFirstChild("HumanoidRootPart")
+                        if hum and hrp and hum.Health > 0 and not hum.Anchored then
+                            local low = string.lower(m.Name)
+                            if string.find(low, "raid", 1, true)
+                                or string.find(low, "lab", 1, true)
+                                or string.find(low, "core", 1, true)
+                                or (hrp.Position.Y >= 140 and (hrp.Position - Vector3.new(-6438, 250, -4500)).Magnitude <= 9500) then
+                                local placed = false
+                                for _, cl in ipairs(raidMobClusters) do
+                                    if (hrp.Position - cl.Center).Magnitude <= 350 then
+                                        cl.Count += 1
+                                        cl.Center = ((cl.Center * (cl.Count - 1)) + hrp.Position) / cl.Count
+                                        placed = true
+                                        break
+                                    end
+                                end
+                                if not placed then
+                                    table.insert(raidMobClusters, { Center = hrp.Position, Count = 1, Mob = m, HRP = hrp })
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if #raidMobClusters > 0 then
+                    local bestCl, bestD = nil, math.huge
+                    for _, cl in ipairs(raidMobClusters) do
+                        local d = fromPos and (cl.Center - fromPos).Magnitude or 0
+                        if d < bestD then
+                            bestD = d
+                            bestCl = cl
+                        end
+                    end
+                    if bestCl then
+                        return bestCl.Center + Vector3.new(0, 18, 0), "Active Raid Mob Cluster", bestCl.Mob, bestCl.HRP
+                    end
+                end
+            end
+
+            local mapFolder = V3_Workspace:FindFirstChild("Map")
+            if mapFolder then
+                for _, loc in ipairs(mapFolder:GetChildren()) do
+                    local low = string.lower(loc.Name)
+                    if string.find(low, "raid", 1, true) and not string.find(low, "lobby", 1, true) then
+                        local part = loc.PrimaryPart or loc:FindFirstChildWhichIsA("BasePart", true)
+                        if part then
+                            return part.Position + Vector3.new(0, 22, 0), loc.Name, nil, nil
+                        end
+                    end
+                end
+            end
+
+            local idx = math.clamp(BF.RaidIslandIndex or 1, 1, #RAID_ISLAND_FALLBACKS)
+            local fb = RAID_ISLAND_FALLBACKS[idx]
+            return fb.Pos, fb.Name, nil, nil
+        end
+
+        local function flyToExactRaidIsland(notifyResult)
+            local _, hrp = getChar()
+            if not hrp then return end
+            local targetPos, labelName = findActualRaidIslandTarget(hrp.Position)
+            FarmState.TargetPos = Vector3.new(targetPos.X, math.max(targetPos.Y + 12, hrp.Position.Y), targetPos.Z)
+            if notifyResult then
+                if string.find(labelName, "Active", 1, true) or (string.find(labelName, "Raid", 1, true) and not string.find(labelName, "Default", 1, true)) then
+                    Notify(L("hub_name"), L("raid_found_isl", labelName))
+                else
+                    Notify(L("hub_name"), L("raid_fallback_isl"))
+                end
+            end
+        end
+
         local function findMirageIslandPos()
             local mapFolder = V3_Workspace:FindFirstChild("Map")
             if mapFolder then
                 for _, loc in ipairs(mapFolder:GetChildren()) do
                     if string.find(string.lower(loc.Name), "mirage", 1, true) then
                         local part = loc.PrimaryPart or loc:FindFirstChildWhichIsA("BasePart", true)
-                        if part then
-                            return part.Position + Vector3.new(0, 25, 0)
-                        end
+                        if part then return part.Position + Vector3.new(0, 25, 0) end
                     end
                 end
             end
@@ -2237,9 +2389,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function triggerRaceAwakening()
-            pcall(function()
-                invokeCommF("Awakening", "Awaken")
-            end)
+            pcall(function() invokeCommF("Awakening", "Awaken") end)
             pcall(function()
                 local VirtualInputManager = game:GetService("VirtualInputManager")
                 VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.T, false, game)
@@ -2250,7 +2400,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function lookAtMoonAbove()
             local _, hrp = getChar()
-            if not hrp then return end
+            if not hrp or not V3_Camera then return end
             local moonSkyPos = hrp.Position + Vector3.new(0, 500, 0)
             pcall(function()
                 V3_Camera.CameraType = Enum.CameraType.Scriptable
@@ -2277,11 +2427,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
             if os.clock() - FarmState.LastV4Action >= 1.5 then
                 FarmState.LastV4Action = os.clock()
-
-                if BF.V4_AutoMoon then
-                    lookAtMoonAbove()
-                end
-
+                if BF.V4_AutoMoon then lookAtMoonAbove() end
                 if BF.V4_AutoTrial then
                     pcall(function()
                         invokeCommF("RaceV4Progress", "Begin")
@@ -2289,7 +2435,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                         invokeCommF("RaceV4Progress", "Continue")
                     end)
                 end
-
                 if BF.V4_AutoGear then
                     pcall(function()
                         invokeCommF("RaceV4Progress", "Gear")
@@ -2301,22 +2446,17 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function isValidLivingMob(model)
             if not model or not model:IsA("Model") then return false end
-            if model == V3_LocalPlayer.Character then return false end
+            if V3_LocalPlayer and model == V3_LocalPlayer.Character then return false end
             if V3_Players:GetPlayerFromCharacter(model) then return false end
-
             local hum = model:FindFirstChildOfClass("Humanoid")
             local hrp = model:FindFirstChild("HumanoidRootPart")
             if not hum or not hrp or not hrp:IsA("BasePart") then return false end
-            if hum.Health <= 0 or hum.MaxHealth <= 0 then return false end
-            if hrp.Anchored then return false end
-
-            return true
+            return hum.Health > 0 and hum.MaxHealth > 0 and not hrp.Anchored
         end
 
         local function findSpecialMobByKeywords(keywords, fromPos)
             local folder = V3_Workspace:FindFirstChild("Enemies")
             if not folder then return nil end
-
             local bestMob, bestDist = nil, math.huge
             for _, m in ipairs(folder:GetChildren()) do
                 if isValidLivingMob(m) then
@@ -2338,108 +2478,74 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function checkEliteHunterAvailable()
-            local fromPos = V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and V3_LocalPlayer.Character.HumanoidRootPart.Position or nil
+            local fromPos = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and V3_LocalPlayer.Character.HumanoidRootPart.Position or nil
             if findSpecialMobByKeywords({"diablo", "deandre", "urban"}, fromPos) ~= nil then
                 return true
             end
-
             local ok, found = pcall(function()
                 local mainGui = V3_PlayerGui and V3_PlayerGui:FindFirstChild("Main")
-                if mainGui then
-                    local qf = mainGui:FindFirstChild("Quest")
-                    if qf and qf.Visible then
-                        for _, obj in ipairs(qf:GetDescendants()) do
-                            if obj:IsA("TextLabel") and obj.Text ~= "" then
-                                local low = string.lower(obj.Text)
-                                for _, kw in ipairs(ELITE_HUNTER_KEYWORDS) do
-                                    if string.find(low, kw, 1, true) then
-                                        return true
-                                    end
-                                end
+                local qf = mainGui and mainGui:FindFirstChild("Quest")
+                if qf and qf.Visible then
+                    for _, obj in ipairs(qf:GetDescendants()) do
+                        if obj:IsA("TextLabel") and obj.Text ~= "" then
+                            local low = string.lower(obj.Text)
+                            for _, kw in ipairs(ELITE_HUNTER_KEYWORDS) do
+                                if string.find(low, kw, 1, true) then return true end
                             end
                         end
                     end
                 end
-
                 local npcs = V3_Workspace:FindFirstChild("NPCs")
                 if npcs then
                     for _, npc in ipairs(npcs:GetChildren()) do
-                        if string.find(string.lower(npc.Name), "elite", 1, true) then
-                            return true
-                        end
+                        if string.find(string.lower(npc.Name), "elite", 1, true) then return true end
                     end
                 end
                 return false
             end)
-
             return ok and found == true
         end
 
         local function findServerKatakuri()
-            local fromPos = V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and V3_LocalPlayer.Character.HumanoidRootPart.Position or nil
+            local fromPos = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and V3_LocalPlayer.Character.HumanoidRootPart.Position or nil
             return findSpecialMobByKeywords({"cake prince", "dough king", "katakuri"}, fromPos)
         end
 
         local function findServerRipIndra()
-            local fromPos = V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and V3_LocalPlayer.Character.HumanoidRootPart.Position or nil
+            local fromPos = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and V3_LocalPlayer.Character.HumanoidRootPart.Position or nil
             return findSpecialMobByKeywords({"rip_indra", "rip indra"}, fromPos)
         end
 
         local function hopToServer(requireLowPlayers)
             local ok, rawJson = pcall(function()
-                local url = string.format(
-                    "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
-                    game.PlaceId
-                )
-                return game:HttpGet(url)
+                return game:HttpGet(string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId))
             end)
-
-            if not ok or not rawJson or rawJson == "" then
-                pcall(function()
-                    V3_TeleportService:Teleport(game.PlaceId, V3_LocalPlayer)
-                end)
-                return false
-            end
-
-            local decodedOk, data = pcall(function()
-                return V3_HttpService:JSONDecode(rawJson)
-            end)
-
-            if decodedOk and type(data) == "table" and type(data.data) == "table" then
-                local candidates = {}
-                for _, srv in ipairs(data.data) do
-                    local jobId = srv.id
-                    local playing = tonumber(srv.playing) or 999
-                    local maxPlayers = tonumber(srv.maxPlayers) or 12
-
-                    if jobId and jobId ~= game.JobId and not HopState.VisitedIds[jobId] and playing < maxPlayers then
-                        if requireLowPlayers then
-                            if playing >= 1 and playing <= 2 then
+            if ok and rawJson and rawJson ~= "" then
+                local decodedOk, data = pcall(function() return V3_HttpService:JSONDecode(rawJson) end)
+                if decodedOk and type(data) == "table" and type(data.data) == "table" then
+                    local candidates = {}
+                    for _, srv in ipairs(data.data) do
+                        local jobId = srv.id
+                        local playing = tonumber(srv.playing) or 999
+                        local maxPlayers = tonumber(srv.maxPlayers) or 12
+                        if jobId and jobId ~= game.JobId and not HopState.VisitedIds[jobId] and playing < maxPlayers then
+                            if (not requireLowPlayers) or (playing >= 1 and playing <= 2) then
                                 table.insert(candidates, srv)
                             end
-                        else
-                            table.insert(candidates, srv)
                         end
                     end
-                end
-
-                if #candidates > 0 then
-                    local pick = candidates[math.random(1, #candidates)]
-                    HopState.VisitedIds[pick.id] = true
-                    pcall(function()
-                        V3_TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, V3_LocalPlayer)
-                    end)
-                    return true
+                    if #candidates > 0 then
+                        local pick = candidates[math.random(1, #candidates)]
+                        HopState.VisitedIds[pick.id] = true
+                        pcall(function() V3_TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, V3_LocalPlayer) end)
+                        return true
+                    end
                 end
             end
-
             if not requireLowPlayers then
-                pcall(function()
-                    V3_TeleportService:Teleport(game.PlaceId, V3_LocalPlayer)
-                end)
+                pcall(function() V3_TeleportService:Teleport(game.PlaceId, V3_LocalPlayer) end)
                 return true
             end
-
             return false
         end
 
@@ -2492,7 +2598,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function isValidPvPTargetPlayer(plr)
-            if plr == V3_LocalPlayer or not plr.Character then return false end
+            if not plr or plr == V3_LocalPlayer or not plr.Character then return false end
             local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
             local hum = plr.Character:FindFirstChildOfClass("Humanoid")
             return hrp ~= nil and hum ~= nil and hum.Health > 0
@@ -2501,14 +2607,12 @@ local function runNicePrimeOnce(activeKeyRecord)
         local function pickAimlockPlayer()
             local _, myHrp = getChar()
             if not myHrp then return nil end
-
             if isValidPvPTargetPlayer(FarmState.LockedPvPPlayer) then
                 local lHrp = FarmState.LockedPvPPlayer.Character:FindFirstChild("HumanoidRootPart")
                 if lHrp and (lHrp.Position - myHrp.Position).Magnitude <= 350 then
                     return FarmState.LockedPvPPlayer
                 end
             end
-
             local bestPlr, bestDist = nil, math.huge
             for _, plr in ipairs(V3_Players:GetPlayers()) do
                 if isValidPvPTargetPlayer(plr) then
@@ -2520,42 +2624,33 @@ local function runNicePrimeOnce(activeKeyRecord)
                     end
                 end
             end
-
             FarmState.LockedPvPPlayer = bestPlr
             return bestPlr
         end
 
         local function getPlayersInsidePOV()
             local targets = {}
+            if not V3_Camera then return targets end
             local center = Vector2.new(V3_Camera.ViewportSize.X * 0.5, V3_Camera.ViewportSize.Y * 0.5)
             local radius = BF.PvP_POVRadius
-
             for _, plr in ipairs(V3_Players:GetPlayers()) do
                 if isValidPvPTargetPlayer(plr) then
                     local pHrp = plr.Character:FindFirstChild("HumanoidRootPart")
                     local screenPos, onScreen = V3_Camera:WorldToViewportPoint(pHrp.Position)
-                    if onScreen and screenPos.Z > 0 then
-                        local pt2D = Vector2.new(screenPos.X, screenPos.Y)
-                        if (pt2D - center).Magnitude <= radius then
-                            table.insert(targets, {Player = plr, Character = plr.Character, HRP = pHrp})
-                        end
+                    if onScreen and screenPos.Z > 0 and (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= radius then
+                        table.insert(targets, {Player = plr, Character = plr.Character, HRP = pHrp})
                     end
                 end
             end
-
             return targets
         end
 
         local function triggerPvPAttackOnTargets(targetList)
             if not targetList or #targetList == 0 then return end
-
-            local hitPairs = {}
-            local primaryHRP = nil
+            local hitPairs, primaryHRP = {}, nil
             for _, item in ipairs(targetList) do
                 if item.Character and item.HRP then
-                    if not primaryHRP then
-                        primaryHRP = item.HRP
-                    end
+                    if not primaryHRP then primaryHRP = item.HRP end
                     table.insert(hitPairs, {item.Character, item.HRP})
                 end
             end
@@ -2566,42 +2661,30 @@ local function runNicePrimeOnce(activeKeyRecord)
             if net then
                 local regAtk = net:FindFirstChild("RE/RegisterAttack")
                 local regHit = net:FindFirstChild("RE/RegisterHit")
-                if regAtk and regAtk:IsA("RemoteEvent") then
-                    pcall(function() regAtk:FireServer(0) end)
-                end
-                if regHit and regHit:IsA("RemoteEvent") then
-                    pcall(function() regHit:FireServer(primaryHRP, hitPairs) end)
-                end
+                if regAtk and regAtk:IsA("RemoteEvent") then pcall(function() regAtk:FireServer(0) end) end
+                if regHit and regHit:IsA("RemoteEvent") then pcall(function() regHit:FireServer(primaryHRP, hitPairs) end) end
             end
 
-            local char = V3_LocalPlayer.Character
-            local tool = char and char:FindFirstChildOfClass("Tool")
-            if tool then
-                pcall(function() tool:Activate() end)
-            end
+            local tool = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then pcall(function() tool:Activate() end) end
         end
 
         local function updatePvPVisualsPerFrame()
             local _, myHrp = getChar()
-
+            POVCircleGui.Visible = BF.PvP_POV == true
             if BF.PvP_POV then
-                POVCircleGui.Visible = true
                 POVCircleGui.Size = UDim2.new(0, BF.PvP_POVRadius * 2, 0, BF.PvP_POVRadius * 2)
-            else
-                POVCircleGui.Visible = false
             end
 
             if BF.PvP_Aimlock and myHrp then
                 local lockPlr = pickAimlockPlayer()
-                if lockPlr and lockPlr.Character then
-                    local tHrp = lockPlr.Character:FindFirstChild("HumanoidRootPart")
-                    if tHrp then
-                        AimlockRingPart.Parent = V3_Workspace
-                        AimlockRingPart.CFrame = CFrame.new(tHrp.Position - Vector3.new(0, 2.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
-                        local flatLook = Vector3.new(tHrp.Position.X - myHrp.Position.X, 0, tHrp.Position.Z - myHrp.Position.Z)
-                        if flatLook.Magnitude > 0.2 then
-                            myHrp.CFrame = CFrame.lookAt(myHrp.Position, myHrp.Position + flatLook.Unit)
-                        end
+                local tHrp = lockPlr and lockPlr.Character and lockPlr.Character:FindFirstChild("HumanoidRootPart")
+                if tHrp then
+                    AimlockRingPart.Parent = V3_Workspace
+                    AimlockRingPart.CFrame = CFrame.new(tHrp.Position - Vector3.new(0, 2.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+                    local flatLook = Vector3.new(tHrp.Position.X - myHrp.Position.X, 0, tHrp.Position.Z - myHrp.Position.Z)
+                    if flatLook.Magnitude > 0.2 then
+                        myHrp.CFrame = CFrame.lookAt(myHrp.Position, myHrp.Position + flatLook.Unit)
                     end
                 else
                     AimlockRingPart.Parent = nil
@@ -2611,7 +2694,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 FarmState.LockedPvPPlayer = nil
             end
 
-            if not BF.PvP_ESPPlayer or not myHrp then
+            if not BF.PvP_ESPPlayer or not myHrp or not V3_Camera then
                 PvPESPHolder:ClearAllChildren()
                 for _, entry in pairs(PvPDrawingEntries) do
                     if entry.Line then entry.Line.Visible = false end
@@ -2681,18 +2764,17 @@ local function runNicePrimeOnce(activeKeyRecord)
                             local footScreen = V3_Camera:WorldToViewportPoint(pHrp.Position - Vector3.new(0, 3.2, 0))
                             local boxH = math.max(18, math.abs(headScreen.Y - footScreen.Y))
                             local boxW = math.max(14, boxH * 0.62)
-                            local boxPos = Vector2.new(rootScreen.X - boxW * 0.5, headScreen.Y)
 
                             entry.Line.From = bottomCenter
                             entry.Line.To = Vector2.new(rootScreen.X, footScreen.Y)
                             entry.Line.Visible = true
 
                             entry.Box.Size = Vector2.new(boxW, boxH)
-                            entry.Box.Position = boxPos
+                            entry.Box.Position = Vector2.new(rootScreen.X - boxW * 0.5, headScreen.Y)
                             entry.Box.Visible = true
 
                             entry.Info.Text = string.format("%s [%dHP | %dm]", plr.Name, hp, dist)
-                            entry.Info.Position = Vector2.new(rootScreen.X, boxPos.Y - 16)
+                            entry.Info.Position = Vector2.new(rootScreen.X, headScreen.Y - 16)
                             entry.Info.Visible = true
                         else
                             entry.Line.Visible = false
@@ -2714,12 +2796,9 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function getChestBasePart(obj)
-            if obj:IsA("BasePart") then
-                return obj
-            elseif obj:IsA("Model") then
-                if obj.PrimaryPart and obj.PrimaryPart:IsA("BasePart") then
-                    return obj.PrimaryPart
-                end
+            if obj:IsA("BasePart") then return obj end
+            if obj:IsA("Model") then
+                if obj.PrimaryPart and obj.PrimaryPart:IsA("BasePart") then return obj.PrimaryPart end
                 local bestPart, bestVol = nil, -1
                 for _, child in ipairs(obj:GetDescendants()) do
                     if child:IsA("BasePart") then
@@ -2736,33 +2815,21 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function isChestCollected(chestObj, chestPart)
-            if not chestObj or not chestObj.Parent or not chestPart or not chestPart.Parent then
-                return true
-            end
-            if CollectedChests[chestObj] and (os.clock() - CollectedChests[chestObj] < 8) then
-                return true
-            end
-            if chestObj:GetAttribute("IsCollected") == true or chestPart:GetAttribute("IsCollected") == true then
-                return true
-            end
-            if chestPart.Transparency >= 0.95 then
-                return true
-            end
-            return false
+            if not chestObj or not chestObj.Parent or not chestPart or not chestPart.Parent then return true end
+            if CollectedChests[chestObj] and (os.clock() - CollectedChests[chestObj] < 8) then return true end
+            if chestObj:GetAttribute("IsCollected") == true or chestPart:GetAttribute("IsCollected") == true then return true end
+            return chestPart.Transparency >= 0.95
         end
 
         local function findNearestChest(fromPos)
             local bestObj, bestPart, bestDist = nil, nil, math.huge
             local scannedModels = {}
-
             for _, obj in ipairs(V3_Workspace:GetDescendants()) do
-                local low = string.lower(obj.Name)
-                if string.find(low, "chest", 1, true) then
+                if string.find(string.lower(obj.Name), "chest", 1, true) then
                     local targetObj = obj
                     if obj:IsA("BasePart") and obj.Parent and obj.Parent:IsA("Model") and string.find(string.lower(obj.Parent.Name), "chest", 1, true) then
                         targetObj = obj.Parent
                     end
-
                     if not scannedModels[targetObj] then
                         scannedModels[targetObj] = true
                         local part = getChestBasePart(targetObj)
@@ -2777,14 +2844,12 @@ local function runNicePrimeOnce(activeKeyRecord)
                     end
                 end
             end
-
             return bestObj, bestPart, bestDist
         end
 
         local function collectChest(chestObj, chestPart)
             local _, hrp = getChar()
             if not hrp or not chestPart then return end
-
             hrp.CFrame = chestPart.CFrame + Vector3.new(0, 2, 0)
             if firetouchinterest then
                 pcall(function()
@@ -2807,7 +2872,6 @@ local function runNicePrimeOnce(activeKeyRecord)
         local ESPFolder = Instance.new("Folder")
         ESPFolder.Name = "NicePrime_ESP_Holder"
         ESPFolder.Parent = ScreenGui
-
         local ActiveESPMap = {}
 
         local function removeESP(target)
@@ -2820,9 +2884,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function clearAllESP()
-            for target, _ in pairs(ActiveESPMap) do
-                removeESP(target)
-            end
+            for target, _ in pairs(ActiveESPMap) do removeESP(target) end
             ESPFolder:ClearAllChildren()
         end
 
@@ -2831,7 +2893,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                 removeESP(target)
                 return
             end
-
             local record = ActiveESPMap[target]
             if not record then
                 local bb = Instance.new("BillboardGui")
@@ -2863,7 +2924,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                     hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                     hl.Parent = ESPFolder
                 end
-
                 ActiveESPMap[target] = {Billboard = bb, Label = lbl, Highlight = hl}
             else
                 record.Billboard.Adornee = adorneePart
@@ -2875,7 +2935,6 @@ local function runNicePrimeOnce(activeKeyRecord)
         local function updateESPSystem()
             local _, hrp = getChar()
             if not hrp then return end
-
             local validTargets = {}
 
             if BF.ESPPlayer then
@@ -2886,8 +2945,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                         if pHrp and pHum and pHum.Health > 0 then
                             validTargets[plr.Character] = true
                             local dist = math.floor((pHrp.Position - hrp.Position).Magnitude)
-                            local hp = math.floor(pHum.Health)
-                            upsertESP(plr.Character, pHrp, string.format("%s [%d HP | %dm]", plr.Name, hp, dist), Color3.fromRGB(255, 95, 95))
+                            upsertESP(plr.Character, pHrp, string.format("%s [%d HP | %dm]", plr.Name, math.floor(pHum.Health), dist), Color3.fromRGB(255, 95, 95))
                         end
                     end
                 end
@@ -2915,7 +2973,8 @@ local function runNicePrimeOnce(activeKeyRecord)
                         if part then
                             validTargets[loc] = true
                             local dist = math.floor((part.Position - hrp.Position).Magnitude)
-                            local isSpecial = string.find(string.lower(loc.Name), "mirage") or string.find(string.lower(loc.Name), "kitsune") or string.find(string.lower(loc.Name), "tiki")
+                            local lowLoc = string.lower(loc.Name)
+                            local isSpecial = string.find(lowLoc, "mirage") or string.find(lowLoc, "kitsune") or string.find(lowLoc, "tiki")
                             local col = isSpecial and Color3.fromRGB(110, 245, 255) or Color3.fromRGB(145, 235, 165)
                             upsertESP(loc, part, string.format("🏝 %s [%dm]", loc.Name, dist), col)
                         end
@@ -2924,34 +2983,25 @@ local function runNicePrimeOnce(activeKeyRecord)
             end
 
             for target, _ in pairs(ActiveESPMap) do
-                if not validTargets[target] or not target.Parent then
-                    removeESP(target)
-                end
+                if not validTargets[target] or not target.Parent then removeESP(target) end
             end
         end
 
         local function clearMobBringConstraint(mob)
             if not mob then return end
             local hrp = mob:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local weld = hrp:FindFirstChild("NiceBringWeld")
-                if weld then weld:Destroy() end
-            end
+            local weld = hrp and hrp:FindFirstChild("NiceBringWeld")
+            if weld then weld:Destroy() end
         end
 
         local function getLivingMobsInRadius(originPos, maxRadius, nameFilter)
             local folder = V3_Workspace:FindFirstChild("Enemies")
             if not folder then return {} end
-
             local needle = nameFilter and string.lower(nameFilter) or nil
             local list = {}
-
             for _, m in ipairs(folder:GetChildren()) do
                 if isValidLivingMob(m) then
-                    local matchName = true
-                    if needle then
-                        matchName = (m.Name == nameFilter or string.find(string.lower(m.Name), needle, 1, true) ~= nil)
-                    end
+                    local matchName = (not needle) or (m.Name == nameFilter or string.find(string.lower(m.Name), needle, 1, true) ~= nil)
                     if matchName then
                         local hrp = m:FindFirstChild("HumanoidRootPart")
                         local dist = (hrp.Position - originPos).Magnitude
@@ -2965,11 +3015,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                     clearMobBringConstraint(m)
                 end
             end
-
-            table.sort(list, function(a, b)
-                return a.Dist < b.Dist
-            end)
-
+            table.sort(list, function(a, b) return a.Dist < b.Dist end)
             return list
         end
 
@@ -3009,22 +3055,18 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function bringMobsCluster(anchorPos, nameFilter, minCount)
             if not BF.BringMob then return end
-            local required = minCount or 4
             local mobs = getLivingMobsInRadius(anchorPos, BF.BringRadius, nameFilter)
-            if #mobs < required then
-                return
-            end
+            if #mobs < (minCount or 4) then return end
 
             pcall(function()
-                if sethiddenproperty then
+                if sethiddenproperty and V3_LocalPlayer then
                     sethiddenproperty(V3_LocalPlayer, "SimulationRadius", math.huge)
                 end
             end)
 
             for _, entry in ipairs(mobs) do
-                local m = entry.Model
                 local hrp = entry.HRP
-                local hum = m:FindFirstChildOfClass("Humanoid")
+                local hum = entry.Model:FindFirstChildOfClass("Humanoid")
                 if hrp and hum and hum.Health > 0 then
                     hrp.CanCollide = false
                     hrp.AssemblyLinearVelocity = Vector3.zero
@@ -3043,15 +3085,12 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function getLevel()
+            if not V3_LocalPlayer then return 1 end
             local ok, lv = pcall(function()
                 local data = V3_LocalPlayer:FindFirstChild("Data")
-                if data and data:FindFirstChild("Level") then
-                    return data.Level.Value
-                end
+                if data and data:FindFirstChild("Level") then return data.Level.Value end
                 local ls = V3_LocalPlayer:FindFirstChild("leaderstats")
-                if ls and ls:FindFirstChild("Level") then
-                    return ls.Level.Value
-                end
+                if ls and ls:FindFirstChild("Level") then return ls.Level.Value end
                 return nil
             end)
             return (ok and tonumber(lv)) or 1
@@ -3060,9 +3099,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         local function pickQuestByLevel(level)
             local chosen = QUESTS[1]
             for _, q in ipairs(QUESTS) do
-                if level >= q.MinLevel then
-                    chosen = q
-                end
+                if level >= q.MinLevel then chosen = q end
             end
             return chosen
         end
@@ -3083,59 +3120,34 @@ local function runNicePrimeOnce(activeKeyRecord)
         local function readQuestProgressFromUI()
             local ok, cur, total = pcall(function()
                 local qf = getQuestFrame()
-                if not qf or not qf.Visible then
-                    return nil, nil
-                end
+                if not qf or not qf.Visible then return nil, nil end
                 for _, obj in ipairs(qf:GetDescendants()) do
                     if obj:IsA("TextLabel") and obj.Text ~= "" then
                         local a, b = string.match(obj.Text, "(%d+)%s*/%s*(%d+)")
-                        if a and b then
-                            local numA, numB = tonumber(a), tonumber(b)
-                            if numA and numB and numB > 0 and numB <= 50 then
-                                return numA, numB
-                            end
-                        end
+                        local numA, numB = tonumber(a), tonumber(b)
+                        if numA and numB and numB > 0 and numB <= 50 then return numA, numB end
                     end
                 end
                 return nil, nil
             end)
-            if ok then
-                return cur, total
-            end
-            return nil, nil
+            return ok and cur or nil, ok and total or nil
         end
 
         local function isQuestCompleted(quest)
-            if not FarmState.HasQuest then
-                return false
-            end
+            if not FarmState.HasQuest then return false end
             local uiVisible = isQuestUiShowing()
-            if uiVisible then
-                FarmState.SawQuestUi = true
-            end
+            if uiVisible then FarmState.SawQuestUi = true end
             local cur, total = readQuestProgressFromUI()
-            if cur and total and cur >= total then
-                return true
-            end
-            local targetCount = (quest and quest.Count) or 5
-            if FarmState.KillsInQuest >= targetCount then
-                return true
-            end
-            if FarmState.SawQuestUi and not uiVisible and (os.clock() - FarmState.QuestStartedAt > 1.5) then
-                return true
-            end
-            return false
+            if cur and total and cur >= total then return true end
+            if FarmState.KillsInQuest >= ((quest and quest.Count) or 5) then return true end
+            return FarmState.SawQuestUi and not uiVisible and (os.clock() - FarmState.QuestStartedAt > 1.5)
         end
 
         local function hasBusoActive(char)
             if not char then return false end
-            if char:FindFirstChild("HasBuso") then
-                return true
-            end
+            if char:FindFirstChild("HasBuso") then return true end
             for _, obj in ipairs(char:GetChildren()) do
-                if string.find(string.lower(obj.Name), "buso") then
-                    return true
-                end
+                if string.find(string.lower(obj.Name), "buso") then return true end
             end
             return false
         end
@@ -3145,25 +3157,19 @@ local function runNicePrimeOnce(activeKeyRecord)
             local now = os.clock()
             if now - FarmState.LastHakiCheck < 1.2 then return end
             FarmState.LastHakiCheck = now
-            local char = V3_LocalPlayer.Character
-            if char and not hasBusoActive(char) then
-                invokeCommF("Buso")
-            end
+            local char = V3_LocalPlayer and V3_LocalPlayer.Character
+            if char and not hasBusoActive(char) then invokeCommF("Buso") end
         end
 
         local function findNpc(quest)
             local folder = V3_Workspace:FindFirstChild("NPCs") or V3_Workspace
-            local npcName = quest.Npc
-            if npcName then
-                local exact = folder:FindFirstChild(npcName, true)
-                if exact and exact:IsA("Model") and exact:FindFirstChild("HumanoidRootPart") then
-                    return exact
-                end
-                local needle = string.lower(npcName)
-                for _, obj in ipairs(folder:GetDescendants()) do
-                    if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and string.find(string.lower(obj.Name), needle, 1, true) then
-                        return obj
-                    end
+            if not quest.Npc then return nil end
+            local exact = folder:FindFirstChild(quest.Npc, true)
+            if exact and exact:IsA("Model") and exact:FindFirstChild("HumanoidRootPart") then return exact end
+            local needle = string.lower(quest.Npc)
+            for _, obj in ipairs(folder:GetDescendants()) do
+                if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and string.find(string.lower(obj.Name), needle, 1, true) then
+                    return obj
                 end
             end
             return nil
@@ -3173,9 +3179,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             local npc = findNpc(quest)
             if npc and npc.Parent then
                 local hrp = npc:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    return (hrp.CFrame * CFrame.new(0, 0, 5)).Position
-                end
+                if hrp then return (hrp.CFrame * CFrame.new(0, 0, 5)).Position end
                 return (npc:GetPivot() * CFrame.new(0, 0, 5)).Position
             end
             return quest.IslandPos
@@ -3188,12 +3192,10 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function EquipBestWeapon(toolType)
             local char, _, hum = getChar()
-            local bp = V3_LocalPlayer:FindFirstChild("Backpack")
+            local bp = V3_LocalPlayer and V3_LocalPlayer:FindFirstChild("Backpack")
             if not char or not hum or not bp then return end
             local equipped = char:FindFirstChildOfClass("Tool")
-            if equipped and (not toolType or equipped.ToolTip == toolType) then
-                return
-            end
+            if equipped and (not toolType or equipped.ToolTip == toolType) then return end
             for _, tool in ipairs(bp:GetChildren()) do
                 if tool:IsA("Tool") and (not toolType or tool.ToolTip == toolType) then
                     pcall(function() hum:EquipTool(tool) end)
@@ -3203,28 +3205,20 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function getCombatOffset(ehrp)
-            local isFar = BF.AttackRangeMode == "Xa"
-            local extraY = isFar and 10 or 0
+            local extraY = (BF.AttackRangeMode == "Xa") and 10 or 0
             return ehrp.Position + Vector3.new(0, BF.FarmDistance + extraY, 0)
         end
 
         local function triggerBatchAttack(mobEntries)
             if not mobEntries or #mobEntries == 0 then return end
-
-            local hitTargets = {}
-            local primaryHRP = nil
-
+            local hitTargets, primaryHRP = {}, nil
             for i = 1, math.min(2, #mobEntries) do
                 local entry = mobEntries[i]
                 if entry and isValidLivingMob(entry.Model) then
-                    local ehrp = entry.HRP
-                    if not primaryHRP then
-                        primaryHRP = ehrp
-                    end
-                    table.insert(hitTargets, {entry.Model, ehrp})
+                    if not primaryHRP then primaryHRP = entry.HRP end
+                    table.insert(hitTargets, {entry.Model, entry.HRP})
                 end
             end
-
             if not primaryHRP or #hitTargets == 0 then return end
 
             local modules = V3_ReplicatedStorage:FindFirstChild("Modules")
@@ -3232,28 +3226,19 @@ local function runNicePrimeOnce(activeKeyRecord)
             if net then
                 local regAtk = net:FindFirstChild("RE/RegisterAttack")
                 local regHit = net:FindFirstChild("RE/RegisterHit")
-                if regAtk and regAtk:IsA("RemoteEvent") then
-                    pcall(function() regAtk:FireServer(0) end)
-                end
-                if regHit and regHit:IsA("RemoteEvent") then
-                    pcall(function() regHit:FireServer(primaryHRP, hitTargets) end)
-                end
+                if regAtk and regAtk:IsA("RemoteEvent") then pcall(function() regAtk:FireServer(0) end) end
+                if regHit and regHit:IsA("RemoteEvent") then pcall(function() regHit:FireServer(primaryHRP, hitTargets) end) end
             end
 
-            local char = V3_LocalPlayer.Character
-            local tool = char and char:FindFirstChildOfClass("Tool")
-            if tool then
-                pcall(function() tool:Activate() end)
-            end
+            local tool = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then pcall(function() tool:Activate() end) end
         end
 
         local function noclip()
-            local char = V3_LocalPlayer.Character
+            local char = V3_LocalPlayer and V3_LocalPlayer.Character
             if not char then return end
             for _, part in ipairs(char:GetChildren()) do
-                if part:IsA("BasePart") and part.CanCollide then
-                    part.CanCollide = false
-                end
+                if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
             end
         end
 
@@ -3267,20 +3252,16 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function stopFlying()
             FarmState.TargetPos = nil
-            local char = V3_LocalPlayer.Character
+            local char = V3_LocalPlayer and V3_LocalPlayer.Character
             if char then
-                local hrp = char:FindFirstChild("HumanoidRootPart")
+                clearFlyMovers(char:FindFirstChild("HumanoidRootPart"))
                 local hum = char:FindFirstChildOfClass("Humanoid")
-                clearFlyMovers(hrp)
-                if hum then
-                    hum.PlatformStand = false
-                end
+                if hum then hum.PlatformStand = false end
             end
         end
 
         local function applyFlightPhysics(moverPart, targetPos, speedCap)
             if not moverPart or not targetPos then return end
-
             local bv = moverPart:FindFirstChild("NiceGames_BV")
             if not bv then
                 bv = Instance.new("BodyVelocity")
@@ -3289,7 +3270,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                 bv.P = 15000
                 bv.Parent = moverPart
             end
-
             local bg = moverPart:FindFirstChild("NiceGames_BG")
             if not bg then
                 bg = Instance.new("BodyGyro")
@@ -3302,13 +3282,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
             local delta = targetPos - moverPart.Position
             local dist = delta.Magnitude
-
-            if dist <= 3 then
-                bv.Velocity = Vector3.zero
-            else
-                local speed = math.min(speedCap, math.max(25, dist * 14))
-                bv.Velocity = delta.Unit * speed
-            end
+            bv.Velocity = (dist <= 3) and Vector3.zero or (delta.Unit * math.min(speedCap, math.max(25, dist * 14)))
 
             local flat = Vector3.new(delta.X, 0, delta.Z)
             if flat.Magnitude > 0.5 then
@@ -3337,45 +3311,35 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function isBoatModel(model)
             if not model or not model:IsA("Model") then return false end
-            if model == V3_LocalPlayer.Character or V3_Players:GetPlayerFromCharacter(model) then return false end
+            if V3_LocalPlayer and (model == V3_LocalPlayer.Character or V3_Players:GetPlayerFromCharacter(model)) then return false end
             if model:FindFirstChildOfClass("Humanoid") then return false end
-            local seat = model:FindFirstChildWhichIsA("VehicleSeat", true)
-            return seat ~= nil
+            return model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil
         end
 
         local function getSeatedBoat()
             local _, _, hum = getChar()
-            if not hum or not hum.SeatPart then return nil, nil end
-            local seat = hum.SeatPart
-            if seat:IsA("VehicleSeat") then
-                local boatModel = seat:FindFirstAncestorOfClass("Model")
-                return boatModel, seat
-            end
-            return nil, nil
+            if not hum or not hum.SeatPart or not hum.SeatPart:IsA("VehicleSeat") then return nil, nil end
+            return hum.SeatPart:FindFirstAncestorOfClass("Model"), hum.SeatPart
         end
 
         local function findNearestBoatSeat(fromPos, maxDist)
             local limit = maxDist or 260
             local bestModel, bestSeat, bestDist = nil, nil, math.huge
-
-            local searchRoots = {V3_Workspace:FindFirstChild("Boats"), V3_Workspace}
             local visited = {}
+            local hum = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 
-            for _, rootObj in ipairs(searchRoots) do
+            for _, rootObj in ipairs({V3_Workspace:FindFirstChild("Boats"), V3_Workspace}) do
                 if rootObj then
                     for _, seat in ipairs(rootObj:GetDescendants()) do
                         if seat:IsA("VehicleSeat") then
                             local boatModel = seat:FindFirstAncestorOfClass("Model")
                             if boatModel and not visited[boatModel] and isBoatModel(boatModel) then
                                 visited[boatModel] = true
-                                local hum = V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
                                 if not seat.Occupant or seat.Occupant == hum then
                                     local ownerVal = boatModel:FindFirstChild("Owner")
-                                    local isMine = (ownerVal and tostring(ownerVal.Value) == V3_LocalPlayer.Name)
+                                    local isMine = (ownerVal and V3_LocalPlayer and tostring(ownerVal.Value) == V3_LocalPlayer.Name)
                                     local d = (seat.Position - fromPos).Magnitude
-                                    if isMine and d <= 450 then
-                                        return boatModel, seat
-                                    end
+                                    if isMine and d <= 450 then return boatModel, seat end
                                     if d < bestDist and d <= limit then
                                         bestDist = d
                                         bestModel = boatModel
@@ -3387,7 +3351,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                     end
                 end
             end
-
             return bestModel, bestSeat
         end
 
@@ -3408,9 +3371,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                         end
                     end
                 end
-                if bestSB then
-                    return bestSB, "SeaBeast"
-                end
+                if bestSB then return bestSB, "SeaBeast" end
             end
 
             local enemies = V3_Workspace:FindFirstChild("Enemies")
@@ -3433,11 +3394,8 @@ local function runNicePrimeOnce(activeKeyRecord)
                         end
                     end
                 end
-                if bestMob then
-                    return bestMob, "SeaMob"
-                end
+                if bestMob then return bestMob, "SeaMob" end
             end
-
             return nil, nil
         end
 
@@ -3448,15 +3406,12 @@ local function runNicePrimeOnce(activeKeyRecord)
                 seat.Steer = 0
                 clearFlyMovers(seat)
             end
-            if boatModel and boatModel.PrimaryPart then
-                clearFlyMovers(boatModel.PrimaryPart)
-            end
+            if boatModel and boatModel.PrimaryPart then clearFlyMovers(boatModel.PrimaryPart) end
         end
 
         local function steerBoatToTarget(boatModel, seat, targetPos, speedCap)
             if not seat or not targetPos then return end
             seat.Disabled = false
-
             local delta = targetPos - seat.Position
             local flatDelta = Vector3.new(delta.X, 0, delta.Z)
             local dist = flatDelta.Magnitude
@@ -3470,16 +3425,11 @@ local function runNicePrimeOnce(activeKeyRecord)
             end
 
             local dir = flatDelta.Unit
-            local desiredCF = CFrame.lookAt(seat.Position, seat.Position + dir, Vector3.yAxis)
-            seat.CFrame = seat.CFrame:Lerp(desiredCF, 0.25)
-
+            seat.CFrame = seat.CFrame:Lerp(CFrame.lookAt(seat.Position, seat.Position + dir, Vector3.yAxis), 0.25)
             local vel = dir * math.min(speedCap, math.max(90, dist * 4))
             seat.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
             seat.Throttle = 1
-
-            local lookRight = seat.CFrame.RightVector
-            local steerDot = lookRight:Dot(dir)
-            seat.Steer = math.clamp(steerDot * 2, -1, 1)
+            seat.Steer = math.clamp(seat.CFrame.RightVector:Dot(dir) * 2, -1, 1)
 
             local bv = seat:FindFirstChild("NiceGames_BV")
             if not bv then
@@ -3494,22 +3444,17 @@ local function runNicePrimeOnce(activeKeyRecord)
         local function runSeaEventStep()
             local _, hrp, hum = getChar()
             if not hrp or not hum then return end
-
             ensureAutoHaki()
             local dealerPos = findBoatDealerPos()
 
             local seaTargetPart = findActiveSeaEventTarget(hrp.Position)
             if seaTargetPart then
                 SeaState.Stage = "HuntSeaBeast"
-                if hum.Sit then
-                    hum.Sit = false
-                end
+                if hum.Sit then hum.Sit = false end
                 FarmState.TargetPos = seaTargetPart.Position + Vector3.new(0, 32, 0)
                 EquipBestWeapon("Melee")
                 local parentModel = seaTargetPart:FindFirstAncestorOfClass("Model")
-                if parentModel then
-                    triggerBatchAttack({{Model = parentModel, HRP = seaTargetPart, Dist = 0}})
-                end
+                if parentModel then triggerBatchAttack({{Model = parentModel, HRP = seaTargetPart, Dist = 0}}) end
                 return
             end
 
@@ -3518,7 +3463,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                 FarmState.TargetPos = nil
                 clearFlyMovers(hrp)
                 hum.PlatformStand = false
-
                 if SeaState.Stage ~= "SailToSeaZone" or not SeaState.SeaTargetPos or not SeaState.LockedDir then
                     SeaState.Stage = "SailToSeaZone"
                     local fromDock = Vector3.new(vehicleSeat.Position.X - dealerPos.X, 0, vehicleSeat.Position.Z - dealerPos.Z)
@@ -3534,7 +3478,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                         vehicleSeat.Position.Z + SeaState.LockedDir.Z * SEA_HUNT_DISTANCE
                     )
                 end
-
                 steerBoatToTarget(seatedBoat, vehicleSeat, SeaState.SeaTargetPos, BF.BoatSpeed)
                 return
             end
@@ -3550,9 +3493,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                     hum.PlatformStand = false
                     nearbySeat.Disabled = false
                     hrp.CFrame = nearbySeat.CFrame + Vector3.new(0, 1.5, 0)
-                    pcall(function()
-                        nearbySeat:Sit(hum)
-                    end)
+                    pcall(function() nearbySeat:Sit(hum) end)
                 end
                 return
             end
@@ -3562,11 +3503,9 @@ local function runNicePrimeOnce(activeKeyRecord)
                 SeaState.Stage = "FlyToDock"
                 SeaState.SeaTargetPos = nil
                 SeaState.LockedDir = nil
-                if distToDealer > 55 then
-                    FarmState.TargetPos = Vector3.new(dealerPos.X, math.max(dealerPos.Y + 18, hrp.Position.Y), dealerPos.Z)
-                else
-                    FarmState.TargetPos = dealerPos + Vector3.new(0, 2, 0)
-                end
+                FarmState.TargetPos = (distToDealer > 55)
+                    and Vector3.new(dealerPos.X, math.max(dealerPos.Y + 18, hrp.Position.Y), dealerPos.Z)
+                    or (dealerPos + Vector3.new(0, 2, 0))
                 return
             end
 
@@ -3574,31 +3513,50 @@ local function runNicePrimeOnce(activeKeyRecord)
             FarmState.TargetPos = nil
             clearFlyMovers(hrp)
             hum.PlatformStand = false
-
             if os.clock() - SeaState.LastBuyAttempt >= 2.0 then
                 SeaState.LastBuyAttempt = os.clock()
                 invokeCommF("BuyBoat", BF.SelectedBoat)
             end
         end
 
+        local function runAutoRaidStep()
+            local _, hrp = getChar()
+            if not hrp then return end
+            ensureAutoHaki()
+            local islandPos, _, activeMob, activeMobHRP = findActualRaidIslandTarget(hrp.Position)
+
+            if activeMob and activeMobHRP and isValidLivingMob(activeMob) then
+                FarmState.TargetPos = activeMobHRP.Position + Vector3.new(0, BF.FarmDistance, 0)
+                bringMobsCluster(activeMobHRP.Position, nil, 4)
+                expandHitboxes(activeMob.Name)
+                EquipBestWeapon(BF.AutoMasteryFruit and "Blox Fruit" or (BF.AutoMasterySword and "Sword" or "Melee"))
+                if BF.FastAttack then
+                    local nearby = getLivingMobsInRadius(activeMobHRP.Position, 55, nil)
+                    if #nearby == 0 then nearby = {{Model = activeMob, HRP = activeMobHRP, Dist = 0}} end
+                    triggerBatchAttack(nearby)
+                end
+                return
+            end
+
+            FarmState.TargetPos = (flatDist(hrp.Position, islandPos) > 25)
+                and Vector3.new(islandPos.X, math.max(islandPos.Y + 10, hrp.Position.Y), islandPos.Z)
+                or islandPos
+        end
+
         local function acceptQuest(quest)
             local npcPos = getNpcPos(quest)
             local _, hrp = getChar()
             if not hrp then return false end
-
             if flatDist(hrp.Position, npcPos) > 10 then
-                if flatDist(hrp.Position, npcPos) > 40 then
-                    FarmState.TargetPos = Vector3.new(npcPos.X, math.max(npcPos.Y + 20, hrp.Position.Y), npcPos.Z)
-                else
-                    FarmState.TargetPos = npcPos
-                end
+                FarmState.TargetPos = (flatDist(hrp.Position, npcPos) > 40)
+                    and Vector3.new(npcPos.X, math.max(npcPos.Y + 20, hrp.Position.Y), npcPos.Z)
+                    or npcPos
                 return false
             end
 
             FarmState.TargetPos = npcPos
             invokeCommF("StartQuest", quest.Quest, quest.QLevel)
             task.wait(0.35)
-
             FarmState.ActiveQuest = quest
             FarmState.HasQuest = true
             FarmState.SawQuestUi = isQuestUiShowing()
@@ -3608,18 +3566,12 @@ local function runNicePrimeOnce(activeKeyRecord)
         end
 
         local function resolveLevelQuestSameIsland(levelQuest, hrp)
-            if not FarmState.ActiveQuest or FarmState.ActiveQuest.Quest == levelQuest.Quest then
+            if not FarmState.ActiveQuest or FarmState.ActiveQuest.Quest == levelQuest.Quest or FarmState.ActiveQuest.Island ~= levelQuest.Island then
                 FarmState.WaitingNewMobSince = nil
                 FarmState.AllowFallbackOldQuest = false
                 return levelQuest
             end
-            if FarmState.ActiveQuest.Island ~= levelQuest.Island then
-                FarmState.WaitingNewMobSince = nil
-                FarmState.AllowFallbackOldQuest = false
-                return levelQuest
-            end
-            local newEnemy = findEnemy(levelQuest.Enemy, hrp.Position)
-            if newEnemy then
+            if findEnemy(levelQuest.Enemy, hrp.Position) then
                 FarmState.WaitingNewMobSince = nil
                 FarmState.AllowFallbackOldQuest = false
                 if FarmState.HasQuest then
@@ -3630,16 +3582,9 @@ local function runNicePrimeOnce(activeKeyRecord)
                 end
                 return levelQuest
             end
-            if not FarmState.WaitingNewMobSince then
-                FarmState.WaitingNewMobSince = os.clock()
-            end
-            if (os.clock() - FarmState.WaitingNewMobSince) >= 12 then
-                FarmState.AllowFallbackOldQuest = true
-            end
-            if FarmState.AllowFallbackOldQuest then
-                return FarmState.ActiveQuest
-            end
-            return levelQuest
+            if not FarmState.WaitingNewMobSince then FarmState.WaitingNewMobSince = os.clock() end
+            if (os.clock() - FarmState.WaitingNewMobSince) >= 12 then FarmState.AllowFallbackOldQuest = true end
+            return FarmState.AllowFallbackOldQuest and FarmState.ActiveQuest or levelQuest
         end
 
         local function fightSingleMob(enemy, useQuestCheck, quest)
@@ -3648,15 +3593,11 @@ local function runNicePrimeOnce(activeKeyRecord)
             local countedKill = false
 
             while BF.AutoFarmEnabled and enemy.Parent and os.clock() < deadline do
-                if useQuestCheck and BF.AutoQuest and quest and isQuestCompleted(quest) then
-                    break
-                end
+                if useQuestCheck and BF.AutoQuest and quest and isQuestCompleted(quest) then break end
                 local _, hrp, hum = getChar()
                 local ehum = enemy:FindFirstChildOfClass("Humanoid")
                 local ehrp = enemy:FindFirstChild("HumanoidRootPart")
-                if not hrp or not hum or not ehum or not ehrp then
-                    break
-                end
+                if not hrp or not hum or not ehum or not ehrp then break end
                 if ehum.Health <= 0 then
                     if not countedKill then
                         countedKill = true
@@ -3666,7 +3607,6 @@ local function runNicePrimeOnce(activeKeyRecord)
                 end
 
                 FarmState.TargetPos = getCombatOffset(ehrp)
-
                 local now = os.clock()
                 ensureAutoHaki()
                 bringMobsCluster(ehrp.Position, enemy.Name, 4)
@@ -3678,30 +3618,20 @@ local function runNicePrimeOnce(activeKeyRecord)
 
                 if now - lastAttack >= 0.14 then
                     lastAttack = now
-                    if BF.AutoMasteryFruit then
-                        EquipBestWeapon("Blox Fruit")
-                    elseif BF.AutoMasterySword then
-                        EquipBestWeapon("Sword")
-                    else
-                        EquipBestWeapon("Melee")
-                    end
+                    EquipBestWeapon(BF.AutoMasteryFruit and "Blox Fruit" or (BF.AutoMasterySword and "Sword" or "Melee"))
                     if BF.FastAttack then
                         local nearby = getLivingMobsInRadius(ehrp.Position, 45, enemy.Name)
-                        if #nearby == 0 then
-                            nearby = {{Model = enemy, HRP = ehrp, Dist = 0}}
-                        end
+                        if #nearby == 0 then nearby = {{Model = enemy, HRP = ehrp, Dist = 0}} end
                         triggerBatchAttack(nearby)
                     end
                 end
-
                 task.wait(0.05)
             end
         end
 
         local function farmLevelStep(hrp)
             ensureAutoHaki()
-            local level = getLevel()
-            local levelQuest = pickQuestByLevel(level)
+            local levelQuest = pickQuestByLevel(getLevel())
 
             if BF.AutoQuest and FarmState.HasQuest and isQuestCompleted(FarmState.ActiveQuest) then
                 FarmState.ActiveQuest = nil
@@ -3715,16 +3645,13 @@ local function runNicePrimeOnce(activeKeyRecord)
             end
 
             local desiredQuest = resolveLevelQuestSameIsland(levelQuest, hrp)
-
             if desiredQuest.Quest ~= (FarmState.ActiveQuest and FarmState.ActiveQuest.Quest or "") then
                 local newMob = findEnemy(desiredQuest.Enemy, hrp.Position)
                 if not newMob and not FarmState.AllowFallbackOldQuest then
                     local mobWaitPos = desiredQuest.MobPos + Vector3.new(0, BF.FarmDistance, 0)
-                    if flatDist(hrp.Position, mobWaitPos) > 25 then
-                        FarmState.TargetPos = Vector3.new(mobWaitPos.X, math.max(mobWaitPos.Y + 12, hrp.Position.Y), mobWaitPos.Z)
-                    else
-                        FarmState.TargetPos = mobWaitPos
-                    end
+                    FarmState.TargetPos = (flatDist(hrp.Position, mobWaitPos) > 25)
+                        and Vector3.new(mobWaitPos.X, math.max(mobWaitPos.Y + 12, hrp.Position.Y), mobWaitPos.Z)
+                        or mobWaitPos
                     return
                 end
                 if BF.AutoQuest then
@@ -3740,23 +3667,18 @@ local function runNicePrimeOnce(activeKeyRecord)
 
             local targetQuest = FarmState.ActiveQuest or desiredQuest
             local enemy = findEnemy(targetQuest.Enemy, hrp.Position)
-
             if not enemy then
                 local mobHover = targetQuest.MobPos + Vector3.new(0, BF.FarmDistance, 0)
-                if flatDist(hrp.Position, mobHover) > 30 then
-                    FarmState.TargetPos = Vector3.new(mobHover.X, math.max(mobHover.Y + 12, hrp.Position.Y), mobHover.Z)
-                else
-                    FarmState.TargetPos = mobHover
-                end
+                FarmState.TargetPos = (flatDist(hrp.Position, mobHover) > 30)
+                    and Vector3.new(mobHover.X, math.max(mobHover.Y + 12, hrp.Position.Y), mobHover.Z)
+                    or mobHover
                 return
             end
-
             fightSingleMob(enemy, true, targetQuest)
         end
 
         local function farmSpecialStep(hrp, mode)
             ensureAutoHaki()
-
             local keywords, fallbackPos
             if mode == "Xương" then
                 keywords = {"skeleton", "demonic soul", "posessed", "living zombie", "reborn"}
@@ -3776,14 +3698,11 @@ local function runNicePrimeOnce(activeKeyRecord)
                     return
                 end
                 local hover = fallbackPos + Vector3.new(0, BF.FarmDistance, 0)
-                if flatDist(hrp.Position, hover) > 30 then
-                    FarmState.TargetPos = Vector3.new(hover.X, math.max(hover.Y + 15, hrp.Position.Y), hover.Z)
-                else
-                    FarmState.TargetPos = hover
-                end
+                FarmState.TargetPos = (flatDist(hrp.Position, hover) > 30)
+                    and Vector3.new(hover.X, math.max(hover.Y + 15, hrp.Position.Y), hover.Z)
+                    or hover
                 return
             end
-
             fightSingleMob(targetMob, false, nil)
         end
 
@@ -3794,13 +3713,8 @@ local function runNicePrimeOnce(activeKeyRecord)
                 task.wait(0.5)
                 return
             end
-
-            if BF.FarmMode == "Xương" then
-                farmSpecialStep(hrp, "Xương")
-            elseif BF.FarmMode == "Katakuri" then
-                farmSpecialStep(hrp, "Katakuri")
-            elseif BF.FarmMode == "Elite Hunter" then
-                farmSpecialStep(hrp, "Elite Hunter")
+            if BF.FarmMode == "Xương" or BF.FarmMode == "Katakuri" or BF.FarmMode == "Elite Hunter" then
+                farmSpecialStep(hrp, BF.FarmMode)
             else
                 farmLevelStep(hrp)
             end
@@ -3810,17 +3724,17 @@ local function runNicePrimeOnce(activeKeyRecord)
             return BF.V4_AutoMirage or BF.V4_AutoMoon or BF.V4_AutoTrial or BF.V4_AutoGear
         end
 
-        V3_RunService.RenderStepped:Connect(function()
+        local renderConn
+        renderConn = V3_RunService.RenderStepped:Connect(function()
+            if not ScreenGui or not ScreenGui.Parent then
+                if renderConn then renderConn:Disconnect() end
+                return
+            end
             pcall(updatePvPVisualsPerFrame)
 
             local char, hrp, hum = getChar()
-            if not char or not hrp or not hum then
-                return
-            end
-
-            if not BF.AutoFarmEnabled and not BF.AutoChest and not BF.AutoSeaEvent and not hasAnyRaceV4AutoActive() then
-                return
-            end
+            if not char or not hrp or not hum then return end
+            if not BF.AutoFarmEnabled and not BF.AutoChest and not BF.AutoSeaEvent and not BF.AutoRaid and not hasAnyRaceV4AutoActive() then return end
 
             local target = FarmState.TargetPos
             if not target then
@@ -3835,7 +3749,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         end)
 
         task.spawn(function()
-            while task.wait(0.35) do
+            while ScreenGui and ScreenGui.Parent and task.wait(0.35) do
                 if BF.ESPPlayer or BF.ESPFruit or BF.ESPIsland then
                     pcall(updateESPSystem)
                 elseif next(ActiveESPMap) ~= nil then
@@ -3845,9 +3759,8 @@ local function runNicePrimeOnce(activeKeyRecord)
         end)
 
         task.spawn(function()
-            while task.wait(0.14) do
+            while ScreenGui and ScreenGui.Parent and task.wait(0.14) do
                 local char, root, hum = getChar()
-
                 if char and hum and hum.Health > 0 and root then
                     ensureAutoHaki()
 
@@ -3859,8 +3772,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                             Notify(L("hub_name"), L("hop_found_boss", "Rip_indra"))
                         else
                             Notify(L("hub_name"), L("hop_scanning"))
-                            local hopped = hopToServer(BF.HopLowPlayers == true)
-                            if not hopped then
+                            if not hopToServer(BF.HopLowPlayers == true) then
                                 Notify(L("hub_name"), L("hop_no_match"))
                             end
                         end
@@ -3868,22 +3780,17 @@ local function runNicePrimeOnce(activeKeyRecord)
 
                     if BF.PvP_POV then
                         local povTargets = getPlayersInsidePOV()
-                        if #povTargets > 0 then
-                            triggerPvPAttackOnTargets(povTargets)
-                        end
+                        if #povTargets > 0 then triggerPvPAttackOnTargets(povTargets) end
                     elseif BF.PvP_Aimlock then
                         local lockPlr = pickAimlockPlayer()
-                        if lockPlr and lockPlr.Character then
-                            local tHrp = lockPlr.Character:FindFirstChild("HumanoidRootPart")
-                            if tHrp then
-                                triggerPvPAttackOnTargets({{Player = lockPlr, Character = lockPlr.Character, HRP = tHrp}})
-                            end
-                        end
+                        local tHrp = lockPlr and lockPlr.Character and lockPlr.Character:FindFirstChild("HumanoidRootPart")
+                        if tHrp then triggerPvPAttackOnTargets({{Player = lockPlr, Character = lockPlr.Character, HRP = tHrp}}) end
                     end
 
-                    if BF.AutoSeaEvent then
+                    if BF.AutoRaid then
+                        pcall(runAutoRaidStep)
+                    elseif BF.AutoSeaEvent then
                         pcall(runSeaEventStep)
-
                     elseif BF.AutoChest then
                         local chestObj, chestPart, dist = findNearestChest(root.Position)
                         if chestObj and chestPart then
@@ -3896,39 +3803,24 @@ local function runNicePrimeOnce(activeKeyRecord)
                         else
                             FarmState.TargetPos = nil
                         end
-
                     elseif hasAnyRaceV4AutoActive() then
                         pcall(runRaceV4Step)
-
                     elseif BF.AutoFarmEnabled then
                         pcall(farmStep)
-
                     elseif BF.KillAura then
                         local mobsInRange = getLivingMobsInRadius(root.Position, BF.KillAuraRange, nil)
                         if #mobsInRange > 0 then
                             bringMobsCluster(root.Position + (root.CFrame.LookVector * 6), nil, 4)
                             expandHitboxes(nil)
-                            if BF.AutoMasteryFruit then
-                                EquipBestWeapon("Blox Fruit")
-                            elseif BF.AutoMasterySword then
-                                EquipBestWeapon("Sword")
-                            else
-                                EquipBestWeapon("Melee")
-                            end
-
+                            EquipBestWeapon(BF.AutoMasteryFruit and "Blox Fruit" or (BF.AutoMasterySword and "Sword" or "Melee"))
                             local batch = {}
                             local count = #mobsInRange
                             local idx1 = ((FarmState.AuraCycleIndex - 1) % count) + 1
                             table.insert(batch, mobsInRange[idx1])
-                            if count >= 2 then
-                                local idx2 = (idx1 % count) + 1
-                                table.insert(batch, mobsInRange[idx2])
-                            end
+                            if count >= 2 then table.insert(batch, mobsInRange[(idx1 % count) + 1]) end
                             FarmState.AuraCycleIndex = (idx1 % count) + 1
-
                             triggerBatchAttack(batch)
                         end
-
                     elseif BF.AutoBoss or BF.AutoMasteryFruit or BF.AutoMasterySword then
                         local mobs = getLivingMobsInRadius(root.Position, math.huge, nil)
                         local nearest = mobs[1]
@@ -3937,16 +3829,8 @@ local function runNicePrimeOnce(activeKeyRecord)
                             root.CFrame = tRoot.CFrame * CFrame.new(0, BF.FarmDistance, 0) * CFrame.Angles(math.rad(-90), 0, 0)
                             bringMobsCluster(tRoot.Position, nearest.Model.Name, 4)
                             expandHitboxes(nearest.Model.Name)
-                            if BF.AutoMasteryFruit then
-                                EquipBestWeapon("Blox Fruit")
-                            elseif BF.AutoMasterySword then
-                                EquipBestWeapon("Sword")
-                            else
-                                EquipBestWeapon("Melee")
-                            end
-                            if BF.FastAttack then
-                                triggerBatchAttack(mobs)
-                            end
+                            EquipBestWeapon(BF.AutoMasteryFruit and "Blox Fruit" or (BF.AutoMasterySword and "Sword" or "Melee"))
+                            if BF.FastAttack then triggerBatchAttack(mobs) end
                         end
                     end
 
@@ -3958,17 +3842,20 @@ local function runNicePrimeOnce(activeKeyRecord)
                         {BF.AutoFruitStat, "Demon Fruit"}
                     }
                     for _, s in ipairs(statList) do
-                        if s[1] then
-                            invokeCommF("AddPoint", s[2], 1)
-                        end
+                        if s[1] then invokeCommF("AddPoint", s[2], 1) end
                     end
                 end
             end
         end)
 
-        V3_RunService.Heartbeat:Connect(function()
-            local hum = V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and not BF.AutoFarmEnabled and not BF.AutoChest and not BF.AutoSeaEvent and not hasAnyRaceV4AutoActive() then
+        local hbConn
+        hbConn = V3_RunService.Heartbeat:Connect(function()
+            if not ScreenGui or not ScreenGui.Parent then
+                if hbConn then hbConn:Disconnect() end
+                return
+            end
+            local hum = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and not BF.AutoFarmEnabled and not BF.AutoChest and not BF.AutoSeaEvent and not BF.AutoRaid and not hasAnyRaceV4AutoActive() then
                 if BF.WalkSpeedVal > 16 then hum.WalkSpeed = BF.WalkSpeedVal end
                 if BF.JumpPowerVal > 50 then
                     hum.UseJumpPower = true
@@ -3977,21 +3864,22 @@ local function runNicePrimeOnce(activeKeyRecord)
             end
         end)
 
-        V3_LocalPlayer.Idled:Connect(function()
-            if not antiAfkEnabled then return end
-            pcall(function()
-                V3_VirtualUser:CaptureController()
-                V3_VirtualUser:ClickButton2(Vector2.new())
+        if V3_LocalPlayer then
+            V3_LocalPlayer.Idled:Connect(function()
+                if not antiAfkEnabled then return end
+                pcall(function()
+                    V3_VirtualUser:CaptureController()
+                    V3_VirtualUser:ClickButton2(Vector2.new())
+                end)
             end)
-        end)
+        end
 
-        -- Khởi tạo đầy đủ các Tab (bao gồm Tab Cài Đặt)
         local Tab1 = CreateTab("tab_autofarm", "⚔")
         local TabPvP = CreateTab("tab_pvp", "🎯")
         local TabSea = CreateTab("tab_sea", "🌊")
         local TabRaceV4 = CreateTab("tab_racev4", "🧬")
         local TabHop = CreateTab("tab_hop", "🌐")
-        local TabRaid = CreateTab("tab_raid", "🔥", "raid_lock_notice")
+        local TabRaid = CreateTab("tab_raid", "🔥")
         local Tab2 = CreateTab("tab_combat", "⚡")
         local Tab3 = CreateTab("tab_fruit", "🍎")
         local Tab4 = CreateTab("tab_tp", "🧭")
@@ -4004,7 +3892,12 @@ local function runNicePrimeOnce(activeKeyRecord)
         task.spawn(function()
             local frameCount = 0
             local lastTick = os.clock()
-            V3_RunService.RenderStepped:Connect(function()
+            local fpsConn
+            fpsConn = V3_RunService.RenderStepped:Connect(function()
+                if not ScreenGui or not ScreenGui.Parent then
+                    if fpsConn then fpsConn:Disconnect() end
+                    return
+                end
                 frameCount += 1
                 local now = os.clock()
                 if now - lastTick >= 0.5 then
@@ -4028,13 +3921,11 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         Tab1:Toggle("tog_autofarm", false, function(v)
             BF.AutoFarmEnabled = v
+            FarmState.WaitingNewMobSince = nil
+            FarmState.AllowFallbackOldQuest = false
             if v then
-                FarmState.WaitingNewMobSince = nil
-                FarmState.AllowFallbackOldQuest = false
                 ensureAutoHaki()
             else
-                FarmState.WaitingNewMobSince = nil
-                FarmState.AllowFallbackOldQuest = false
                 stopFlying()
                 restoreHitboxes()
             end
@@ -4043,9 +3934,7 @@ local function runNicePrimeOnce(activeKeyRecord)
         Tab1:Toggle("tog_autoboss", false, function(v) BF.AutoBoss = v end)
         Tab1:Toggle("tog_autochest", false, function(v)
             BF.AutoChest = v
-            if not v then
-                stopFlying()
-            end
+            if not v then stopFlying() end
         end)
 
         Tab1:Section("sec_mastery_farm")
@@ -4089,9 +3978,7 @@ local function runNicePrimeOnce(activeKeyRecord)
             { value = "Lantern", rawLabel = "Lantern" },
             { value = "Miracle", rawLabel = "Miracle" },
             { value = "Brigade", rawLabel = "Brigade" },
-        }, BF.SelectedBoat, function(b)
-            BF.SelectedBoat = b
-        end)
+        }, BF.SelectedBoat, function(b) BF.SelectedBoat = b end)
         TabSea:Toggle("tog_sea", false, function(v)
             BF.AutoSeaEvent = v
             SeaState.Stage = "FlyToDock"
@@ -4103,42 +3990,26 @@ local function runNicePrimeOnce(activeKeyRecord)
                 stopBoatPhysics(b, s)
             end
         end)
-        TabSea:Slider("sld_boat_spd", 120, 450, 280, function(v)
-            BF.BoatSpeed = v
-        end)
+        TabSea:Slider("sld_boat_spd", 120, 450, 280, function(v) BF.BoatSpeed = v end)
         TabSea:Button("btn_tiki_dock", nil, function()
             local _, hrp = getChar()
-            if hrp then
-                hrp.CFrame = CFrame.new(TIKI_DOCK_POS + Vector3.new(0, 12, 0))
-            end
+            if hrp then hrp.CFrame = CFrame.new(TIKI_DOCK_POS + Vector3.new(0, 12, 0)) end
         end)
-        TabSea:Button("btn_buy_boat", nil, function()
-            invokeCommF("BuyBoat", BF.SelectedBoat)
-        end)
+        TabSea:Button("btn_buy_boat", nil, function() invokeCommF("BuyBoat", BF.SelectedBoat) end)
 
         TabRaceV4:Section("sec_racev4_auto")
         TabRaceV4:Toggle("tog_v4_mirage", false, function(v)
             BF.V4_AutoMirage = v
-            if not v and not hasAnyRaceV4AutoActive() then
-                stopFlying()
-            end
+            if not v and not hasAnyRaceV4AutoActive() then stopFlying() end
         end)
-        TabRaceV4:Toggle("tog_v4_moon", false, function(v)
-            BF.V4_AutoMoon = v
-        end)
-        TabRaceV4:Toggle("tog_v4_trial", false, function(v)
-            BF.V4_AutoTrial = v
-        end)
-        TabRaceV4:Toggle("tog_v4_gear", false, function(v)
-            BF.V4_AutoGear = v
-        end)
+        TabRaceV4:Toggle("tog_v4_moon", false, function(v) BF.V4_AutoMoon = v end)
+        TabRaceV4:Toggle("tog_v4_trial", false, function(v) BF.V4_AutoTrial = v end)
+        TabRaceV4:Toggle("tog_v4_gear", false, function(v) BF.V4_AutoGear = v end)
 
         TabRaceV4:Section("sec_racev4_tp")
         TabRaceV4:Button("btn_v4_temple", nil, function()
             local _, hrp = getChar()
-            if hrp then
-                hrp.CFrame = CFrame.new(TEMPLE_OF_TIME_POS + Vector3.new(0, 6, 0))
-            end
+            if hrp then hrp.CFrame = CFrame.new(TEMPLE_OF_TIME_POS + Vector3.new(0, 6, 0)) end
         end)
         TabRaceV4:Button("btn_v4_mirage", nil, function()
             local _, hrp = getChar()
@@ -4147,9 +4018,7 @@ local function runNicePrimeOnce(activeKeyRecord)
                 hrp.CFrame = CFrame.new(mPos + Vector3.new(0, 15, 0))
             end
         end)
-        TabRaceV4:Button("btn_v4_awaken", nil, function()
-            triggerRaceAwakening()
-        end)
+        TabRaceV4:Button("btn_v4_awaken", nil, function() triggerRaceAwakening() end)
 
         TabHop:Section("sec_hop")
         TabHop:Toggle("tog_hop_low", false, function(v)
@@ -4164,8 +4033,30 @@ local function runNicePrimeOnce(activeKeyRecord)
             BF.HopRipIndra = v
             if v then HopState.LastScanTime = 0 end
         end)
-        TabHop:Button("btn_hop_now", nil, function()
-            hopToServer(BF.HopLowPlayers == true)
+        TabHop:Button("btn_hop_now", nil, function() hopToServer(BF.HopLowPlayers == true) end)
+
+        TabRaid:Section("sec_raid_main")
+        TabRaid:Toggle("tog_auto_raid", false, function(v)
+            BF.AutoRaid = v
+            if v then
+                flyToExactRaidIsland(true)
+            else
+                stopFlying()
+                restoreHitboxes()
+            end
+        end)
+        TabRaid:Button("btn_tp_exact_raid", nil, function()
+            local _, hrp = getChar()
+            if hrp then
+                local targetPos, labelName = findActualRaidIslandTarget(hrp.Position)
+                hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 6, 0))
+                Notify(L("hub_name"), L("raid_found_isl", labelName))
+            end
+        end)
+        TabRaid:Button("btn_raid_next_isl", nil, function()
+            BF.RaidIslandIndex = ((BF.RaidIslandIndex or 1) % #RAID_ISLAND_FALLBACKS) + 1
+            RAID_ISLAND_POS = RAID_ISLAND_FALLBACKS[BF.RaidIslandIndex].Pos
+            flyToExactRaidIsland(true)
         end)
 
         Tab2:Section("sec_combat")
@@ -4173,23 +4064,17 @@ local function runNicePrimeOnce(activeKeyRecord)
         Tab2:Toggle("tog_ken", false, function(v) BF.AutoKen = v end)
         Tab2:Toggle("tog_killaura", false, function(v)
             BF.KillAura = v
-            if not v then
-                restoreHitboxes()
-            end
+            if not v then restoreHitboxes() end
         end)
         Tab2:Slider("sld_aura_rng", 20, 150, 65, function(v) BF.KillAuraRange = v end)
         Tab2:Slider("sld_ws", 16, 350, 120, function(v) BF.WalkSpeedVal = v end)
         Tab2:Slider("sld_jp", 50, 250, 60, function(v) BF.JumpPowerVal = v end)
 
         Tab3:Section("sec_fruit")
-        Tab3:Button("btn_rand_fruit", "conf_rand_fruit", function()
-            invokeCommF("Cousin", "Buy")
-        end)
+        Tab3:Button("btn_rand_fruit", "conf_rand_fruit", function() invokeCommF("Cousin", "Buy") end)
         Tab3:Button("btn_store_fruit", nil, function()
-            local tool = V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Tool")
-            if tool then
-                invokeCommF("StoreFruit", tool.Name, tool)
-            end
+            local tool = V3_LocalPlayer and V3_LocalPlayer.Character and V3_LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then invokeCommF("StoreFruit", tool.Name, tool) end
         end)
 
         Tab3:Section("sec_stats")
@@ -4200,34 +4085,28 @@ local function runNicePrimeOnce(activeKeyRecord)
         Tab3:Toggle("tog_st_fruit", false, function(v) BF.AutoFruitStat = v end)
 
         Tab4:Section("sec_world_tp")
-        Tab4:Button("btn_sea1", "conf_sea1", function()
-            invokeCommF("TravelMain")
-        end)
-        Tab4:Button("btn_sea2", "conf_sea2", function()
-            invokeCommF("TravelDressrosa")
-        end)
-        Tab4:Button("btn_sea3", "conf_sea3", function()
-            invokeCommF("TravelZou")
-        end)
+        Tab4:Button("btn_sea1", "conf_sea1", function() invokeCommF("TravelMain") end)
+        Tab4:Button("btn_sea2", "conf_sea2", function() invokeCommF("TravelDressrosa") end)
+        Tab4:Button("btn_sea3", "conf_sea3", function() invokeCommF("TravelZou") end)
 
         Tab4:Section("sec_quick_tp")
         Tab4:Button("btn_tp_tiki", nil, function()
             local _, hrp = getChar()
-            if hrp then
-                hrp.CFrame = CFrame.new(TIKI_DOCK_POS + Vector3.new(0, 15, 0))
-            end
+            if hrp then hrp.CFrame = CFrame.new(TIKI_DOCK_POS + Vector3.new(0, 15, 0)) end
         end)
         Tab4:Button("btn_tp_raid", nil, function()
             local _, hrp = getChar()
             if hrp then
-                hrp.CFrame = CFrame.new(RAID_ISLAND_POS + Vector3.new(0, 10, 0))
+                local targetPos, labelName = findActualRaidIslandTarget(hrp.Position)
+                hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 6, 0))
+                Notify(L("hub_name"), L("raid_found_isl", labelName))
             end
         end)
         Tab4:Button("btn_respawn", nil, function()
-            if V3_LocalPlayer.Character then V3_LocalPlayer.Character:BreakJoints() end
+            if V3_LocalPlayer and V3_LocalPlayer.Character then V3_LocalPlayer.Character:BreakJoints() end
         end)
         Tab4:Button("btn_rejoin", "conf_rejoin", function()
-            V3_TeleportService:Teleport(game.PlaceId, V3_LocalPlayer)
+            if V3_LocalPlayer then V3_TeleportService:Teleport(game.PlaceId, V3_LocalPlayer) end
         end)
 
         Tab5:Section("sec_esp")
@@ -4259,16 +4138,13 @@ local function runNicePrimeOnce(activeKeyRecord)
             end
         end)
 
-        -- Tab Cài Đặt + Nút Thêm Giờ Key
         TabSettings:Section("sec_key_mgr")
         TabSettings:Button("btn_add_key_time", nil, function()
             create5DKeySystem(sharedActiveRecord or activeKeyRecord, false, true)
         end)
 
         TabSettings:Section("sec_menu_cfg")
-        TabSettings:Toggle("tog_anti_afk", true, function(v)
-            antiAfkEnabled = v
-        end)
+        TabSettings:Toggle("tog_anti_afk", true, function(v) antiAfkEnabled = v end)
         TabSettings:Slider("sld_glass", 0, 75, 24, function(v)
             Theme.GlassTransparency = v / 100
             if menuOpen then MainFrame.BackgroundTransparency = Theme.GlassTransparency end
@@ -4293,9 +4169,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
         local function applyV3Language(newLang)
             V3_Lang = (newLang == "en") and "en" or "vi"
-            for _, fn in ipairs(V3_LangListeners) do
-                pcall(fn, V3_Lang)
-            end
+            for _, fn in ipairs(V3_LangListeners) do pcall(fn, V3_Lang) end
             ProfileCard.SetSubInfo(L("profile_sub", getModeLocalizedLabel(BF.FarmMode), tostring(getLevel())))
             EliteStatusCard.SetAvailable(checkEliteHunterAvailable())
         end
@@ -4310,12 +4184,8 @@ local function runNicePrimeOnce(activeKeyRecord)
         local function finishLoadingToNotice()
             if loadingFinished then return end
             loadingFinished = true
-            if LoadingFrame and LoadingFrame.Parent then
-                LoadingFrame:Destroy()
-            end
-            if PostLoadPopup and PostLoadPopup.Parent then
-                PostLoadPopup.Visible = true
-            end
+            if LoadingFrame and LoadingFrame.Parent then LoadingFrame:Destroy() end
+            if PostLoadPopup and PostLoadPopup.Parent then PostLoadPopup.Visible = true end
         end
 
         UnderstoodBtn.MouseButton1Click:Connect(function()
@@ -4333,38 +4203,28 @@ local function runNicePrimeOnce(activeKeyRecord)
                 {pct = 80,  key = "loading_80"},
                 {pct = 100, key = "loading_100"}
             }
-
             local stageIdx = 1
             for p = 0, 100 do
-                if loadingFinished or not LoadingFrame or not LoadingFrame.Parent then
-                    break
-                end
+                if loadingFinished or not LoadingFrame or not LoadingFrame.Parent then break end
                 LoadPercent.Text = tostring(p) .. "%"
                 LoadFill.Size = UDim2.new(p / 100, 0, 1, 0)
-
                 if statusStages[stageIdx] and p >= statusStages[stageIdx].pct then
                     LoadSub.Text = L(statusStages[stageIdx].key)
                     stageIdx += 1
                 end
-
                 task.wait(0.012)
             end
-
             task.wait(0.15)
             finishLoadingToNotice()
         end)
 
-        task.delay(2.6, function()
-            finishLoadingToNotice()
-        end)
+        task.delay(2.6, finishLoadingToNotice)
     end)
 end
 
 create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     local oldGui = parentGui:FindFirstChild("NicePrime5DKeyGui")
-    if oldGui then
-        oldGui:Destroy()
-    end
+    if oldGui then oldGui:Destroy() end
 
     local screenGui = Instance.new("ScreenGui")
     screenGui.Name = "NicePrime5DKeyGui"
@@ -4392,10 +4252,7 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     layerBack.BackgroundTransparency = 0.78
     layerBack.BorderSizePixel = 0
     layerBack.Parent = screenGui
-
-    local layerBackCorner = Instance.new("UICorner")
-    layerBackCorner.CornerRadius = UDim.new(0, 20)
-    layerBackCorner.Parent = layerBack
+    Instance.new("UICorner", layerBack).CornerRadius = UDim.new(0, 20)
 
     local layerMid = Instance.new("Frame")
     layerMid.Name = "Layer5DMid"
@@ -4405,16 +4262,12 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     layerMid.BackgroundTransparency = 0.35
     layerMid.BorderSizePixel = 0
     layerMid.Parent = screenGui
+    Instance.new("UICorner", layerMid).CornerRadius = UDim.new(0, 20)
 
-    local layerMidCorner = Instance.new("UICorner")
-    layerMidCorner.CornerRadius = UDim.new(0, 20)
-    layerMidCorner.Parent = layerMid
-
-    local layerMidStroke = Instance.new("UIStroke")
+    local layerMidStroke = Instance.new("UIStroke", layerMid)
     layerMidStroke.Color = Color3.fromRGB(80, 160, 255)
     layerMidStroke.Thickness = 1
     layerMidStroke.Transparency = 0.65
-    layerMidStroke.Parent = layerMid
 
     local mainCard = Instance.new("Frame")
     mainCard.Name = "Main5DCard"
@@ -4424,25 +4277,20 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     mainCard.BackgroundTransparency = 0.06
     mainCard.BorderSizePixel = 0
     mainCard.Parent = screenGui
+    Instance.new("UICorner", mainCard).CornerRadius = UDim.new(0, 20)
 
-    local mainCorner = Instance.new("UICorner")
-    mainCorner.CornerRadius = UDim.new(0, 20)
-    mainCorner.Parent = mainCard
-
-    local mainGradient = Instance.new("UIGradient")
+    local mainGradient = Instance.new("UIGradient", mainCard)
     mainGradient.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 36, 58)),
         ColorSequenceKeypoint.new(0.5, Color3.fromRGB(12, 15, 24)),
         ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 26, 44))
     })
     mainGradient.Rotation = 35
-    mainGradient.Parent = mainCard
 
-    local mainStroke = Instance.new("UIStroke")
+    local mainStroke = Instance.new("UIStroke", mainCard)
     mainStroke.Color = Color3.fromRGB(0, 210, 255)
     mainStroke.Thickness = 1.6
     mainStroke.Transparency = 0.18
-    mainStroke.Parent = mainCard
 
     local topAccent = Instance.new("Frame")
     topAccent.Name = "TopAccent"
@@ -4451,10 +4299,7 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     topAccent.BackgroundColor3 = Color3.fromRGB(0, 220, 255)
     topAccent.BorderSizePixel = 0
     topAccent.Parent = mainCard
-
-    local topAccentCorner = Instance.new("UICorner")
-    topAccentCorner.CornerRadius = UDim.new(1, 0)
-    topAccentCorner.Parent = topAccent
+    Instance.new("UICorner", topAccent).CornerRadius = UDim.new(1, 0)
 
     local titleLabel = Instance.new("TextLabel")
     titleLabel.Size = UDim2.new(0, 205, 0, 28)
@@ -4480,16 +4325,12 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     langSwitchBtn.TextSize = 11
     langSwitchBtn.AutoButtonColor = true
     langSwitchBtn.Parent = mainCard
+    Instance.new("UICorner", langSwitchBtn).CornerRadius = UDim.new(1, 0)
 
-    local langCorner = Instance.new("UICorner")
-    langCorner.CornerRadius = UDim.new(1, 0)
-    langCorner.Parent = langSwitchBtn
-
-    local langStroke = Instance.new("UIStroke")
+    local langStroke = Instance.new("UIStroke", langSwitchBtn)
     langStroke.Color = Color3.fromRGB(90, 130, 180)
     langStroke.Thickness = 1
     langStroke.Transparency = 0.45
-    langStroke.Parent = langSwitchBtn
 
     local expiryBar = Instance.new("Frame")
     expiryBar.Name = "KeyExpiryBar"
@@ -4499,16 +4340,12 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     expiryBar.BackgroundTransparency = 0.25
     expiryBar.BorderSizePixel = 0
     expiryBar.Parent = mainCard
+    Instance.new("UICorner", expiryBar).CornerRadius = UDim.new(0, 8)
 
-    local expiryCorner = Instance.new("UICorner")
-    expiryCorner.CornerRadius = UDim.new(0, 8)
-    expiryCorner.Parent = expiryBar
-
-    local expiryStroke = Instance.new("UIStroke")
+    local expiryStroke = Instance.new("UIStroke", expiryBar)
     expiryStroke.Color = Color3.fromRGB(65, 105, 155)
     expiryStroke.Thickness = 1
     expiryStroke.Transparency = 0.55
-    expiryStroke.Parent = expiryBar
 
     local expiryLabel = Instance.new("TextLabel")
     expiryLabel.Size = UDim2.new(1, -16, 1, 0)
@@ -4539,15 +4376,11 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     inputFrame.BackgroundTransparency = 0.12
     inputFrame.BorderSizePixel = 0
     inputFrame.Parent = mainCard
+    Instance.new("UICorner", inputFrame).CornerRadius = UDim.new(0, 12)
 
-    local inputCorner = Instance.new("UICorner")
-    inputCorner.CornerRadius = UDim.new(0, 12)
-    inputCorner.Parent = inputFrame
-
-    local inputStroke = Instance.new("UIStroke")
+    local inputStroke = Instance.new("UIStroke", inputFrame)
     inputStroke.Color = Color3.fromRGB(58, 76, 108)
     inputStroke.Thickness = 1.3
-    inputStroke.Parent = inputFrame
 
     local keyBox = Instance.new("TextBox")
     keyBox.Size = UDim2.new(1, -28, 1, 0)
@@ -4564,17 +4397,10 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     keyBox.Parent = inputFrame
 
     keyBox.Focused:Connect(function()
-        TweenService:Create(inputStroke, TweenInfo.new(0.18), {
-            Color = Color3.fromRGB(0, 210, 255),
-            Thickness = 1.6
-        }):Play()
+        TweenService:Create(inputStroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(0, 210, 255), Thickness = 1.6}):Play()
     end)
-
     keyBox.FocusLost:Connect(function()
-        TweenService:Create(inputStroke, TweenInfo.new(0.18), {
-            Color = Color3.fromRGB(58, 76, 108),
-            Thickness = 1.3
-        }):Play()
+        TweenService:Create(inputStroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(58, 76, 108), Thickness = 1.3}):Play()
     end)
 
     local adminHintLabel = Instance.new("TextLabel")
@@ -4620,16 +4446,12 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     getKeyBtn.TextSize = 13
     getKeyBtn.AutoButtonColor = false
     getKeyBtn.Parent = mainCard
+    Instance.new("UICorner", getKeyBtn).CornerRadius = UDim.new(0, 12)
 
-    local getKeyCorner = Instance.new("UICorner")
-    getKeyCorner.CornerRadius = UDim.new(0, 12)
-    getKeyCorner.Parent = getKeyBtn
-
-    local getKeyStroke = Instance.new("UIStroke")
+    local getKeyStroke = Instance.new("UIStroke", getKeyBtn)
     getKeyStroke.Color = Color3.fromRGB(0, 185, 245)
     getKeyStroke.Thickness = 1.2
     getKeyStroke.Transparency = 0.35
-    getKeyStroke.Parent = getKeyBtn
 
     local verifyBtn = Instance.new("TextButton")
     verifyBtn.Name = "VerifyKeyButton"
@@ -4643,23 +4465,18 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     verifyBtn.TextSize = 14
     verifyBtn.AutoButtonColor = false
     verifyBtn.Parent = mainCard
+    Instance.new("UICorner", verifyBtn).CornerRadius = UDim.new(0, 12)
 
-    local btnCorner = Instance.new("UICorner")
-    btnCorner.CornerRadius = UDim.new(0, 12)
-    btnCorner.Parent = verifyBtn
-
-    local btnGradient = Instance.new("UIGradient")
+    local btnGradient = Instance.new("UIGradient", verifyBtn)
     btnGradient.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 205, 255)),
         ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 115, 235))
     })
-    btnGradient.Parent = verifyBtn
 
-    local btnStroke = Instance.new("UIStroke")
+    local btnStroke = Instance.new("UIStroke", verifyBtn)
     btnStroke.Color = Color3.fromRGB(130, 230, 255)
     btnStroke.Thickness = 1
     btnStroke.Transparency = 0.55
-    btnStroke.Parent = verifyBtn
 
     local currentActiveRecord = savedRecord or sharedActiveRecord
     local isSubmitting = false
@@ -4687,11 +4504,7 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
         adminHintLabel.Text = T("admin_hint")
         keyBox.PlaceholderText = T("placeholder")
         getKeyBtn.Text = T("getkey_btn")
-        if not isSubmitting then
-            verifyBtn.Text = isAddDurationMode and T("add_verify_btn") or T("verify_btn")
-        else
-            verifyBtn.Text = T("verifying_btn")
-        end
+        verifyBtn.Text = isSubmitting and T("verifying_btn") or (isAddDurationMode and T("add_verify_btn") or T("verify_btn"))
         if isAddDurationMode then
             subLabel.Text = T("sub_add_time")
         elseif currentActiveRecord and currentActiveRecord.expiresAt and currentActiveRecord.expiresAt > os.time() then
@@ -4707,39 +4520,22 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
     langSwitchBtn.MouseButton1Click:Connect(function()
         local nextLang = (CurrentLang == "vi") and "en" or "vi"
         applyLanguageToAll(nextLang)
-        TweenService:Create(langStroke, TweenInfo.new(0.18), {
-            Color = Color3.fromRGB(0, 225, 255),
-            Transparency = 0.08
-        }):Play()
+        TweenService:Create(langStroke, TweenInfo.new(0.18), {Color = Color3.fromRGB(0, 225, 255), Transparency = 0.08}):Play()
         task.delay(0.25, function()
             if langStroke and langStroke.Parent then
-                TweenService:Create(langStroke, TweenInfo.new(0.25), {
-                    Color = Color3.fromRGB(90, 130, 180),
-                    Transparency = 0.45
-                }):Play()
+                TweenService:Create(langStroke, TweenInfo.new(0.25), {Color = Color3.fromRGB(90, 130, 180), Transparency = 0.45}):Play()
             end
         end)
     end)
 
     getKeyBtn.MouseButton1Click:Connect(function()
         local okCopy = copyGetKeyLinkToClipboard()
-        if okCopy then
-            statusLabel.TextColor3 = Color3.fromRGB(95, 225, 255)
-            statusLabel.Text = T("getkey_copied")
-        else
-            statusLabel.TextColor3 = Color3.fromRGB(255, 210, 115)
-            statusLabel.Text = T("getkey_fallback")
-        end
-        TweenService:Create(getKeyStroke, TweenInfo.new(0.15), {
-            Color = Color3.fromRGB(130, 240, 255),
-            Transparency = 0.05
-        }):Play()
+        statusLabel.TextColor3 = okCopy and Color3.fromRGB(95, 225, 255) or Color3.fromRGB(255, 210, 115)
+        statusLabel.Text = okCopy and T("getkey_copied") or T("getkey_fallback")
+        TweenService:Create(getKeyStroke, TweenInfo.new(0.15), {Color = Color3.fromRGB(130, 240, 255), Transparency = 0.05}):Play()
         task.delay(0.25, function()
             if getKeyStroke and getKeyStroke.Parent then
-                TweenService:Create(getKeyStroke, TweenInfo.new(0.25), {
-                    Color = Color3.fromRGB(0, 185, 245),
-                    Transparency = 0.35
-                }):Play()
+                TweenService:Create(getKeyStroke, TweenInfo.new(0.25), {Color = Color3.fromRGB(0, 185, 245), Transparency = 0.35}):Play()
             end
         end)
     end)
@@ -4774,7 +4570,6 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
             }):Play()
         end
     end)
-
     verifyBtn.MouseLeave:Connect(function()
         if verifyBtn.Active then
             TweenService:Create(verifyBtn, TweenInfo.new(0.15), {
@@ -4804,18 +4599,12 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
 
         if targetMid ~= lastTargetMid then
             lastTargetMid = targetMid
-            TweenService:Create(layerMid, TweenInfo.new(0.12, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-                Position = targetMid
-            }):Play()
+            TweenService:Create(layerMid, TweenInfo.new(0.12, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = targetMid}):Play()
         end
-
         if targetBack ~= lastTargetBack then
             lastTargetBack = targetBack
-            TweenService:Create(layerBack, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-                Position = targetBack
-            }):Play()
+            TweenService:Create(layerBack, TweenInfo.new(0.16, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = targetBack}):Play()
         end
-
         mainGradient.Rotation = 35 + (nx * 45)
     end)
 
@@ -4832,17 +4621,11 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
             task.wait(0.45)
 
             if renderConn then renderConn:Disconnect() end
-            if screenGui.Parent then
-                screenGui:Destroy()
-            end
-            if activeKeyGui == screenGui then
-                activeKeyGui = nil
-            end
+            if screenGui.Parent then screenGui:Destroy() end
+            if activeKeyGui == screenGui then activeKeyGui = nil end
             sharedActiveRecord = currentActiveRecord
             runNicePrimeOnce(currentActiveRecord)
-            if currentActiveRecord then
-                startExpiryWatcher(currentActiveRecord)
-            end
+            if currentActiveRecord then startExpiryWatcher(currentActiveRecord) end
         end)
     end
 
@@ -4853,6 +4636,7 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
 
         local origPos = mainCard.Position
         for _, offset in ipairs({-8, 8, -6, 6, -3, 3, 0}) do
+            if not mainCard.Parent then break end
             mainCard.Position = UDim2.new(origPos.X.Scale, origPos.X.Offset + offset, origPos.Y.Scale, origPos.Y.Offset)
             task.wait(0.03)
         end
@@ -4900,18 +4684,12 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
         return
     end
 
-    if isAddDurationMode then
-        subLabel.Text = T("sub_add_time")
-    else
-        subLabel.Text = isReGetKeyPrompt and T("sub_re_getkey") or T("sub_enter")
-    end
+    subLabel.Text = isAddDurationMode and T("sub_add_time") or (isReGetKeyPrompt and T("sub_re_getkey") or T("sub_enter"))
     updateExpiryText()
 
     verifyBtn.MouseButton1Click:Connect(attemptVerify)
     keyBox.FocusLost:Connect(function(enterPressed)
-        if enterPressed then
-            attemptVerify()
-        end
+        if enterPressed then attemptVerify() end
     end)
 end
 
