@@ -629,6 +629,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 			["loading_50"] = { vi = "Đang nạp hệ thống Cày cấp & Danh sách...", en = "Loading Farm system & Dropdowns..." },
 			["loading_80"] = { vi = "Đang hiệu chuẩn điều hướng Sự kiện Biển & Tộc V4...", en = "Calibrating Sea Events & Race V4..." },
 			["loading_100"] = { vi = "Tải hoàn tất 100%!", en = "Loaded 100% complete!" },
+			["loading_timeout"] = { vi = "Quá 5 giây tải • Tự động mở menu ngay...", en = "5s timeout reached • Auto-opening menu..." },
 			["post_header"] = { vi = "Nhà phát triển - Quản trị viên", en = "Developer - Script Admin" },
 			["post_admin"] = { vi = "Quản trị viên NicePrime hub V1", en = "Admin NicePrime hub V1" },
 			["post_tiktok"] = { vi = "TikTok: Niceprime.gg", en = "TikTok: Niceprime.gg" },
@@ -4275,19 +4276,37 @@ local function runNicePrimeOnce(activeKeyRecord)
 		end)
 
 		local loadingFinished = false
-		local function finishLoadingToNotice()
+		local function openMenuDirectly()
+			if PostLoadPopup and PostLoadPopup.Parent then
+				PostLoadPopup.Visible = false
+			end
+			if ToggleImgBtn and ToggleImgBtn.Parent then
+				ToggleImgBtn.Visible = true
+				syncToggleFramePosition()
+			end
+			SetMenuState(true)
+			Notify(L("hub_name"), L("welcome_msg"))
+		end
+
+		local function finishLoadingAndOpenMenu(forceOpenMenu)
 			if loadingFinished then return end
 			loadingFinished = true
-			if LoadingFrame and LoadingFrame.Parent then LoadingFrame:Destroy() end
-			if PostLoadPopup and PostLoadPopup.Parent then PostLoadPopup.Visible = true end
+			pcall(function()
+				if LoadingFrame and LoadingFrame.Parent then
+					LoadingFrame:Destroy()
+				end
+			end)
+			if forceOpenMenu then
+				openMenuDirectly()
+			elseif PostLoadPopup and PostLoadPopup.Parent then
+				PostLoadPopup.Visible = true
+			else
+				openMenuDirectly()
+			end
 		end
 
 		UnderstoodBtn.MouseButton1Click:Connect(function()
-			PostLoadPopup.Visible = false
-			ToggleImgBtn.Visible = true
-			syncToggleFramePosition()
-			SetMenuState(true)
-			Notify(L("hub_name"), L("welcome_msg"))
+			openMenuDirectly()
 		end)
 
 		local loadStartClock = os.clock()
@@ -4300,25 +4319,49 @@ local function runNicePrimeOnce(activeKeyRecord)
 			}
 			local stageIdx = 1
 			for p = 0, 100 do
-				if loadingFinished or (os.clock() - loadStartClock) >= 5.0 or not LoadingFrame or not LoadingFrame.Parent then break end
-				LoadPercent.Text = tostring(p) .. "%"
-				LoadFill.Size = UDim2.new(p / 100, 0, 1, 0)
-				if statusStages[stageIdx] and p >= statusStages[stageIdx].pct then
-					LoadSub.Text = L(statusStages[stageIdx].key)
-					stageIdx += 1
+				if loadingFinished or not ScreenGui or not ScreenGui.Parent then
+					break
 				end
-				task.wait(0.012)
+				if (os.clock() - loadStartClock) >= 5.0 then
+					pcall(function()
+						if LoadPercent and LoadPercent.Parent then LoadPercent.Text = "100%" end
+						if LoadFill and LoadFill.Parent then LoadFill.Size = UDim2.new(1, 0, 1, 0) end
+						if LoadSub and LoadSub.Parent then LoadSub.Text = L("loading_timeout") end
+					end)
+					finishLoadingAndOpenMenu(true)
+					return
+				end
+
+				pcall(function()
+					if LoadPercent and LoadPercent.Parent then LoadPercent.Text = tostring(p) .. "%" end
+					if LoadFill and LoadFill.Parent then LoadFill.Size = UDim2.new(p / 100, 0, 1, 0) end
+					if statusStages[stageIdx] and p >= statusStages[stageIdx].pct then
+						if LoadSub and LoadSub.Parent then LoadSub.Text = L(statusStages[stageIdx].key) end
+						stageIdx += 1
+					end
+				end)
+				task.wait(0.015)
 			end
-			if not loadingFinished then
-				LoadPercent.Text = "100%"
-				LoadFill.Size = UDim2.new(1, 0, 1, 0)
-				LoadSub.Text = L("loading_100")
-				task.wait(0.1)
-				finishLoadingToNotice()
+
+			if not loadingFinished and ScreenGui and ScreenGui.Parent then
+				pcall(function()
+					if LoadPercent and LoadPercent.Parent then LoadPercent.Text = "100%" end
+					if LoadFill and LoadFill.Parent then LoadFill.Size = UDim2.new(1, 0, 1, 0) end
+					if LoadSub and LoadSub.Parent then LoadSub.Text = L("loading_100") end
+				end)
+				task.wait(0.12)
+				finishLoadingAndOpenMenu(false)
 			end
 		end)
 
-		task.delay(5.0, finishLoadingToNotice)
+		task.delay(5.0, function()
+			if not loadingFinished and ScreenGui and ScreenGui.Parent then
+				pcall(function()
+					if LoadSub and LoadSub.Parent then LoadSub.Text = L("loading_timeout") end
+				end)
+				finishLoadingAndOpenMenu(true)
+			end
+		end)
 	end)
 end
 
