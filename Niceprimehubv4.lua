@@ -304,9 +304,6 @@ end
 local STANDARD_PREFIX = "Niceprimehub-"
 local PREMIUM_PREFIX = "NicePrime-Premium-"
 
--- Trả về thời lượng giây nếu key hợp lệ, hoặc nil nếu sai định dạng
--- 1) Niceprimehub-<số ngẫu nhiên>-<chữ ngẫu nhiên> -> 12h
--- 2) NicePrime-Premium-<chữ ngẫu nhiên> -> 24h
 local function getStandardKeyDuration(input)
 	if type(input) ~= "string" then
 		return nil
@@ -316,7 +313,6 @@ local function getStandardKeyDuration(input)
 		return nil
 	end
 
-	-- Kiểm tra định dạng 12h: Niceprimehub-<số>-<chữ>
 	local stdPrefix = string.sub(cleaned, 1, #STANDARD_PREFIX)
 	if string.lower(stdPrefix) == string.lower(STANDARD_PREFIX) then
 		local rest = string.sub(cleaned, #STANDARD_PREFIX + 1)
@@ -326,7 +322,6 @@ local function getStandardKeyDuration(input)
 		end
 	end
 
-	-- Kiểm tra định dạng 24h: NicePrime-Premium-<chữ>
 	local premPrefix = string.sub(cleaned, 1, #PREMIUM_PREFIX)
 	if string.lower(premPrefix) == string.lower(PREMIUM_PREFIX) then
 		local restPrem = string.sub(cleaned, #PREMIUM_PREFIX + 1)
@@ -584,6 +579,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 	menuLaunched = true
 
 	task.spawn(function()
+		local uiBootClock = os.clock()
 		local V3_Players = game:GetService("Players")
 		local V3_RunService = game:GetService("RunService")
 		local V3_TweenService = game:GetService("TweenService")
@@ -596,7 +592,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 		local V3_Camera = V3_Workspace.CurrentCamera
 
 		local V3_LocalPlayer = V3_Players.LocalPlayer
-		local V3_PlayerGui = (V3_LocalPlayer and (V3_LocalPlayer:FindFirstChildOfClass("PlayerGui") or V3_LocalPlayer:WaitForChild("PlayerGui", 10))) or CoreGui
+		local V3_PlayerGui = (V3_LocalPlayer and (V3_LocalPlayer:FindFirstChildOfClass("PlayerGui") or V3_LocalPlayer:WaitForChild("PlayerGui", 5))) or CoreGui
 
 		if V3_PlayerGui and V3_PlayerGui:FindFirstChild("NicePrimeHub_BF_V1") then
 			V3_PlayerGui.NicePrimeHub_BF_V1:Destroy()
@@ -1542,7 +1538,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 
 		local menuOpen = false
 		local function SetMenuState(state)
-			menuOpen = state
+			menuOpen = (state == true)
 			if menuOpen then
 				MainFrame.Visible = true
 				MainFrame.Size = UDim2.new(0, 460, 0, 260)
@@ -1551,6 +1547,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 					Size = UDim2.new(0, 594, 0, 388),
 					BackgroundTransparency = Theme.GlassTransparency
 				}):Play()
+				syncMainOuterFrame()
 				V3_TweenService:Create(ToggleImgBtn, TweenInfo.new(0.22, Enum.EasingStyle.Quad), {
 					Rotation = 12,
 					BackgroundColor3 = Color3.fromRGB(60, 38, 22)
@@ -1562,7 +1559,10 @@ local function runNicePrimeOnce(activeKeyRecord)
 				})
 				shrink:Play()
 				shrink.Completed:Connect(function()
-					if not menuOpen and MainFrame.Parent then MainFrame.Visible = false end
+					if not menuOpen and MainFrame.Parent then
+						MainFrame.Visible = false
+						syncMainOuterFrame()
+					end
 				end)
 				V3_TweenService:Create(ToggleImgBtn, TweenInfo.new(0.22, Enum.EasingStyle.Quad), {
 					Rotation = 0,
@@ -4276,20 +4276,38 @@ local function runNicePrimeOnce(activeKeyRecord)
 		end)
 
 		local loadingFinished = false
-		local function openMenuDirectly()
-			if PostLoadPopup and PostLoadPopup.Parent then
-				PostLoadPopup.Visible = false
+		local function openMenuDirectly(showWelcomeToast)
+			pcall(function()
+				if LoadingFrame and LoadingFrame.Parent then
+					LoadingFrame:Destroy()
+				end
+			end)
+			pcall(function()
+				if PostLoadPopup and PostLoadPopup.Parent then
+					PostLoadPopup.Visible = false
+				end
+			end)
+			pcall(function()
+				if ToggleImgBtn and ToggleImgBtn.Parent then
+					ToggleImgBtn.Visible = true
+					syncToggleFramePosition()
+				end
+			end)
+			if not menuOpen then
+				SetMenuState(true)
 			end
-			if ToggleImgBtn and ToggleImgBtn.Parent then
-				ToggleImgBtn.Visible = true
-				syncToggleFramePosition()
+			if showWelcomeToast then
+				Notify(L("hub_name"), L("welcome_msg"))
 			end
-			SetMenuState(true)
-			Notify(L("hub_name"), L("welcome_msg"))
 		end
 
 		local function finishLoadingAndOpenMenu(forceOpenMenu)
-			if loadingFinished then return end
+			if loadingFinished then
+				if forceOpenMenu and not menuOpen then
+					openMenuDirectly(true)
+				end
+				return
+			end
 			loadingFinished = true
 			pcall(function()
 				if LoadingFrame and LoadingFrame.Parent then
@@ -4297,16 +4315,16 @@ local function runNicePrimeOnce(activeKeyRecord)
 				end
 			end)
 			if forceOpenMenu then
-				openMenuDirectly()
+				openMenuDirectly(true)
 			elseif PostLoadPopup and PostLoadPopup.Parent then
 				PostLoadPopup.Visible = true
 			else
-				openMenuDirectly()
+				openMenuDirectly(true)
 			end
 		end
 
 		UnderstoodBtn.MouseButton1Click:Connect(function()
-			openMenuDirectly()
+			openMenuDirectly(true)
 		end)
 
 		local loadStartClock = os.clock()
@@ -4354,8 +4372,9 @@ local function runNicePrimeOnce(activeKeyRecord)
 			end
 		end)
 
+		-- Đảm bảo quá 5s kể từ lúc khởi tạo UI nếu chưa mở menu thì tự mở luôn
 		task.delay(5.0, function()
-			if not loadingFinished and ScreenGui and ScreenGui.Parent then
+			if ScreenGui and ScreenGui.Parent and not menuOpen then
 				pcall(function()
 					if LoadSub and LoadSub.Parent then LoadSub.Text = L("loading_timeout") end
 				end)
